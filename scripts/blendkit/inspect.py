@@ -1,0 +1,77 @@
+"""inspect.py — thin bpy adapter over inspect_core.
+
+Computes world-space axis-aligned bounding boxes for the mesh objects in a
+scene, then defers ALL geometric reasoning to the pure-python inspect_core so
+the logic stays testable without Blender.
+"""
+
+import bpy
+import mathutils
+
+from . import inspect_core
+
+
+def world_aabb(obj):
+    """World-space AABB computed from the mesh vertices (not obj.bound_box).
+
+    bound_box is a lazily-cached value that can be STALE immediately after
+    data-API / bmesh edits, which would make inspection silently wrong. Reading
+    the vertices directly is always correct for our modifier-free meshes.
+    """
+    mw = obj.matrix_world
+    verts = obj.data.vertices
+    if not verts:
+        # fall back to bound_box for non-vertex data
+        corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
+    else:
+        corners = [mw @ v.co for v in verts]
+    xs = [c.x for c in corners]
+    ys = [c.y for c in corners]
+    zs = [c.z for c in corners]
+    return (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+
+
+def collect(scene=None, only_meshes=True, include_hidden=False):
+    """Build the inspect_core input list from a scene's objects."""
+    scene = scene or bpy.context.scene
+    # flush pending transforms so matrix_world is current
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    out = []
+    for obj in scene.objects:
+        if only_meshes and obj.type != "MESH":
+            continue
+        if not include_hidden and obj.hide_render:
+            continue
+        mn, mx = world_aabb(obj)
+        out.append({"name": obj.name, "bbox_min": mn, "bbox_max": mx})
+    return out
+
+
+_FLAT_NAMES = ("Ground", "Floor")
+
+
+def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
+                 ignore_floating=_FLAT_NAMES, ignore_degenerate=_FLAT_NAMES,
+                 print_it=True):
+    """Collect AABBs and run inspect_core.scene_report. Prints the formatted
+    report (so it lands in the render log) and returns the report dict.
+
+    `ignore_degenerate` drops intentionally-flat objects (a floor plane is
+    legitimately zero-thickness) from the degenerate list so they don't read as
+    errors. inspect_core itself stays general and flags everything.
+    """
+    objects = collect(scene)
+    report = inspect_core.scene_report(
+        objects, floor_z=floor_z, gap_tol=gap_tol, min_thickness=min_thickness,
+        ignore_floating=ignore_floating,
+    )
+    if ignore_degenerate:
+        ig = set(ignore_degenerate)
+        report["degenerate"] = [d for d in report["degenerate"] if d["name"] not in ig]
+        report["ok"] = not (report["overlaps"] or report["floating"] or report["degenerate"])
+    if print_it:
+        print(inspect_core.format_report(report))
+    return report

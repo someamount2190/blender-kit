@@ -1,0 +1,77 @@
+---
+name: blender-kit
+description: >-
+  Reliable 3D work in Blender via bpy. Use whenever a task involves Blender,
+  bpy, .blend files, rendering a scene, building/modifying 3D geometry,
+  materials, lighting, or cameras from Python. Wraps the model's weak spots
+  (spatial blindness, bpy version/context confusion, claiming scenes "look good"
+  without rendering) in deterministic code + a build->render->inspect loop +
+  a debugging and learning system.
+---
+
+# blender-kit
+
+You are spatially blind when writing bpy: you place objects by raw coordinates
+and cannot see overlaps, gaps, clipping, or wrong scale. You confuse bpy
+versions (sockets renamed in 4.0), misuse `bpy.ops` context in headless mode,
+and you tend to claim a scene "looks good" without ever rendering it. This skill
+removes those failure modes with code and procedure. **Follow the loop. Do not
+trust your mental picture of the scene — render it and look.**
+
+## Environment (this machine)
+- Blender: `C:\Program Files\Blender Foundation\Blender 5.1\blender.exe` — **5.1.2**, Python 3.13.
+- Eevee (`BLENDER_EEVEE`) renders headless; Cycles-CPU fallback works (auto).
+- Principled BSDF uses **4.x+ socket names** (`Specular IOR Level`, `Emission Color`, `Coat Weight`). Never hard-code `Specular`/`Emission` — go through `compat`.
+- Run scripts with `scripts/run.sh <script.py>` (captures stdout+stderr+rc to `logs/`).
+- Full env procedure + how to install Blender elsewhere: `sops/04-env-verify.md`.
+
+## THE MANDATORY LOOP (never report "done" until all of it has run)
+```
+build (data API + bmesh, NEVER bpy.ops)
+  -> preflight (lights? camera aimed? NaN/zero-scale?)  [abort if fail]
+  -> render canonical views + inspect.scene_report
+  -> VIEW the PNGs with your image tool AND read the inspect report
+  -> fix overlaps / floating / clipping / bad scale
+  -> repeat until it visually holds
+  -> THEN report, citing the render you looked at
+```
+You may not say a scene is finished from code alone. "Looks good" requires a PNG
+you actually viewed. If you cannot view the render, STOP and say so.
+
+## Hard rules
+1. **Geometry/edits: `bpy.data` + `bmesh` only, never `bpy.ops`.** Ops depend on
+   mode/active-object/area context that does not exist in `-b`. Use `blendkit.build`.
+2. **All rotation through `transform.set_rotation_deg` (DEGREES in).** Stops the
+   radians/degrees mixup that flings objects into orbit.
+3. **All Principled material writes through `compat.principled_set`.** Version-safe.
+4. **Always `preflight.check()` before a render.** Don't burn minutes on a black frame.
+5. **Always `inspect.scene_report()` after building.** It sees what you can't.
+6. **On any failure: consult `LEARNINGS.md` + `references/bpy_gotchas.md` FIRST,**
+   then `debug.py`. Bounded retries (max 2) with the mapped fix, then minimal
+   repro + STOP. Never fake success.
+7. **Record a new fix in `LEARNINGS.md` only after a render/inspect PASSES**
+   (with `verified_by` = which render). An unverified "fix" poisons the catalog.
+
+## Routing — pick the SOP, follow its numbered gates (no gate may be skipped)
+| Task | SOP |
+|------|-----|
+| Build a new scene from scratch | `sops/00-new-scene.md` |
+| Modify an existing .blend | `sops/01-modify-blend.md` |
+| Make/adjust a material | `sops/02-material.md` |
+| A render/script failed | `sops/03-debug-failure.md` |
+| Verify Blender / first run / install elsewhere | `sops/04-env-verify.md` |
+
+## The toolkit (`scripts/blendkit/`, import after adding `scripts/` to sys.path)
+- `compat`     version detect + Principled socket shim + engine ids + Cycles enable.
+- `build`      `add_box/plane/cylinder/cone/uv_sphere/ground`, `grid`, `array` (bmesh).
+- `transform`  `set_location/rotation_deg/scale`, `look_at`, `apply_transforms` (no ops).
+- `material`   `concrete/metal/plastic/emissive/glass/diffuse` (version-aware), `assign`.
+- `light`      `three_point`, `sun`, `world_sky`.
+- `camera`     `frame_scene` (auto-fit), `frame_scene_ortho_top` (blueprint), `orbit_positions`.
+- `render`     `canonical_views` (persp+front+top + contact sheet + log), Cycles auto-fallback.
+- `preflight`  `check()` cheap pre-render gate.
+- `inspect_core` PURE python AABB overlap/float/degenerate detector (unit-testable).
+- `inspect`    bpy adapter -> `scene_report()`.
+- `debug`      `report()/classify_file()` error classifier consulting memory.
+
+Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).

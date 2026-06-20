@@ -1,0 +1,66 @@
+# SOP 00 — New Scene (build from scratch)
+
+Numbered gates. **No gate may be skipped.** Each states what PASS looks like.
+Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9.
+
+---
+
+### Gate 1 — Environment verified
+- Run `sops/04-env-verify.md` once per machine/session.
+- **PASS:** binary located, version known, one-cube test render produced AND
+  viewed. If you cannot view a PNG, STOP — the visual loop is the whole point.
+
+### Gate 2 — Blockout geometry (data API only)
+- Build with `blendkit.build` (`add_box/cylinder/plane/...`, `grid`, `array`).
+- Place objects in METERS. Keep each object's underside on its support
+  (a box of height h sitting on the floor has `location.z = h/2`).
+- **NEVER** `bpy.ops.mesh.*` / `bpy.ops.object.*`. **NEVER** set rotation in
+  raw radians — use `transform.set_rotation_deg`.
+- **PASS:** all intended objects exist; `len(scene.objects)` matches your plan.
+
+### Gate 3 — Materials
+- Assign via `material.assign(obj, material.concrete()/metal()/...)`.
+- All Principled writes go through `compat.principled_set` (done for you inside
+  `material.py`). Do not index `bsdf.inputs['Specular']` directly.
+- **PASS:** every visible object has a material slot; no KeyError on sockets.
+
+### Gate 4 — Lighting
+- `light.three_point(target=...)` for product/blockout; `light.sun()` exterior.
+- Add `light.world_sky(strength=0.3..0.5)` so nothing is pure black.
+- **PASS:** at least one light OR world lighting present (preflight enforces).
+
+### Gate 5 — Frame the camera
+- `camera.frame_scene(direction=(...))` auto-fits the whole scene; it sets clip
+  planes from the bounds so nothing is clipped.
+- **PASS:** `scene.camera` is set.
+
+### Gate 6 — Preflight (ABORT gate)
+- `preflight.check()`; print `format_check`.
+- **PASS:** `result["ok"] is True`. On FAIL, fix the listed errors (no light,
+  camera not aimed, NaN/zero-scale) and re-run. Do NOT render on a failed preflight.
+
+### Gate 7 — Render canonical views
+- `render.canonical_views(out_dir, samples=48, resolution=(640,480))`.
+- Produces framed perspective + front + ortho-top "blueprint" + a contact sheet,
+  and a `render.log`. Eevee default; Cycles-CPU fallback is automatic.
+- **PASS:** contact sheet PNG written; render.log shows non-zero luminance per
+  view (a `lum≈0` view means black — go to SOP 03).
+
+### Gate 8 — Inspect
+- `inspect.scene_report()` (also printed into the log).
+- **PASS:** you have read the report. Note every entry under OVERLAPS / FLOATING
+  / DEGENERATE.
+
+### Gate 9 — VIEW + fix (the loop)
+- Open the contact sheet (and individual PNGs) with your image tool. Actually
+  look: overlaps, gaps/floating, clipping, wrong scale, intersections,
+  off-frame objects.
+- Cross-check what you see against the inspect report. Fix in code (move/scale/
+  reseat objects, re-frame camera), then **return to Gate 6**.
+- **PASS:** inspect report is clean (`ok: True`) AND the render visually holds
+  on your own inspection. Only now proceed.
+
+### Gate 10 — Report
+- State what you built, cite the contact sheet path you viewed, and paste the
+  final inspect summary. If anything is still imperfect, say so explicitly —
+  never claim "looks good" you did not verify by eye.

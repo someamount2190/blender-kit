@@ -1,0 +1,75 @@
+"""material.py — version-aware Principled materials built on the node graph.
+
+All socket writes go through compat.principled_set so the same call works on
+3.x / 4.x / 5.x despite the 4.0 socket renames.
+"""
+
+import bpy
+
+from . import compat
+
+
+def _new_principled(name):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = compat.get_principled(mat)
+    if bsdf is None:
+        # extremely old/odd build with no principled by default; create one
+        nt = mat.node_tree
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        out = nt.nodes.get("Material Output") or nt.nodes.new("ShaderNodeOutputMaterial")
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat, bsdf
+
+
+def assign(obj, mat):
+    """Assign a material as the object's sole material slot."""
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    return mat
+
+
+def diffuse(name="Diffuse", color=(0.8, 0.8, 0.8, 1.0), roughness=0.5):
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, roughness=roughness, metallic=0.0)
+    return mat
+
+
+def concrete(name="Concrete", color=(0.55, 0.55, 0.53, 1.0)):
+    """Rough, non-metallic, slightly noisy-looking surface."""
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, roughness=0.9, metallic=0.0,
+                          specular=0.3)
+    return mat
+
+
+def metal(name="Metal", color=(0.8, 0.8, 0.82, 1.0), roughness=0.25):
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, metallic=1.0, roughness=roughness)
+    return mat
+
+
+def plastic(name="Plastic", color=(0.1, 0.3, 0.8, 1.0), roughness=0.35):
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, metallic=0.0, roughness=roughness,
+                          specular=0.5)
+    return mat
+
+
+def emissive(name="Emissive", color=(1.0, 0.8, 0.4, 1.0), strength=5.0):
+    """Self-illuminating material (also lights the scene a little)."""
+    mat, bsdf = _new_principled(name)
+    applied = compat.principled_set(
+        bsdf, base_color=color, emission_color=color, emission_strength=strength)
+    if "emission_color" not in applied:
+        # very old builds: single 'Emission' color socket, no strength
+        compat.principled_set(bsdf, emission_color=color)
+    return mat
+
+
+def glass(name="Glass", color=(1.0, 1.0, 1.0, 1.0), roughness=0.0, ior=1.45):
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, roughness=roughness,
+                          transmission=1.0, ior=ior, metallic=0.0)
+    mat.use_screen_refraction = True
+    return mat

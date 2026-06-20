@@ -1,0 +1,159 @@
+"""inspect_core.py — PURE PYTHON spatial sanity checks. NO bpy import.
+
+This is the part you (the model) are blind to: overlaps, floating objects,
+zero-thickness geometry. It runs on plain axis-aligned bounding boxes so it is
+trivially unit-testable without Blender.
+
+Input: a list of object dicts:
+    {"name": str, "bbox_min": (x,y,z), "bbox_max": (x,y,z)}
+(world-space AABBs). inspect.py produces these from a real scene.
+
+All thresholds are in METERS and tunable.
+"""
+
+
+def _dims(o):
+    mn, mx = o["bbox_min"], o["bbox_max"]
+    return (mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2])
+
+
+def _overlap_1d(a_min, a_max, b_min, b_max):
+    """Signed overlap length on one axis. Positive => intervals interpenetrate."""
+    return min(a_max, b_max) - max(a_min, b_min)
+
+
+def find_overlaps(objects, eps=1e-4):
+    """Pairs whose AABBs interpenetrate on ALL three axes by more than `eps`.
+
+    `eps` prevents flagging faces that merely touch (a box sitting ON a floor
+    shares a plane but has ~0 overlap, so it is NOT reported).
+    """
+    out = []
+    n = len(objects)
+    for i in range(n):
+        a = objects[i]
+        for j in range(i + 1, n):
+            b = objects[j]
+            ox = _overlap_1d(a["bbox_min"][0], a["bbox_max"][0], b["bbox_min"][0], b["bbox_max"][0])
+            oy = _overlap_1d(a["bbox_min"][1], a["bbox_max"][1], b["bbox_min"][1], b["bbox_max"][1])
+            oz = _overlap_1d(a["bbox_min"][2], a["bbox_max"][2], b["bbox_min"][2], b["bbox_max"][2])
+            if ox > eps and oy > eps and oz > eps:
+                out.append({
+                    "a": a["name"],
+                    "b": b["name"],
+                    "overlap": (round(ox, 5), round(oy, 5), round(oz, 5)),
+                    "min_penetration": round(min(ox, oy, oz), 5),
+                })
+    return out
+
+
+def find_degenerate(objects, min_thickness=1e-3):
+    """Objects with any AABB dimension below `min_thickness` (zero-scale /
+    zero-thickness / collapsed geometry)."""
+    out = []
+    for o in objects:
+        dx, dy, dz = _dims(o)
+        thin_axes = [ax for ax, d in zip("xyz", (dx, dy, dz)) if d < min_thickness]
+        if thin_axes:
+            out.append({
+                "name": o["name"],
+                "dims": (round(dx, 6), round(dy, 6), round(dz, 6)),
+                "thin_axes": thin_axes,
+            })
+    return out
+
+
+def _xy_overlap(a, b, eps=1e-4):
+    ox = _overlap_1d(a["bbox_min"][0], a["bbox_max"][0], b["bbox_min"][0], b["bbox_max"][0])
+    oy = _overlap_1d(a["bbox_min"][1], a["bbox_max"][1], b["bbox_min"][1], b["bbox_max"][1])
+    return ox > eps and oy > eps
+
+
+def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=()):
+    """Objects whose underside floats above whatever supports them.
+
+    For each object A, the support height is the highest top (bbox_max.z) of any
+    other object B that overlaps A in XY and lies at-or-below A. If nothing is
+    under A, the support is `floor_z`. If A's bottom is more than `gap_tol`
+    above its support, A is floating.
+
+    `floor_z` defaults to the lowest bbox_min.z across the scene (the ground).
+    `ignore` = names to skip as candidates (e.g. the ground/floor itself can be
+    reported but is usually the support, not floating).
+    """
+    if not objects:
+        return []
+    if floor_z is None:
+        floor_z = min(o["bbox_min"][2] for o in objects)
+
+    out = []
+    for a in objects:
+        if a["name"] in ignore:
+            continue
+        a_bottom = a["bbox_min"][2]
+        support = floor_z
+        for b in objects:
+            if b is a or b["name"] == a["name"]:
+                continue
+            if b["bbox_max"][2] <= a_bottom + eps and _xy_overlap(a, b, eps):
+                support = max(support, b["bbox_max"][2])
+        gap = a_bottom - support
+        if gap > gap_tol:
+            out.append({
+                "name": a["name"],
+                "bottom_z": round(a_bottom, 5),
+                "support_z": round(support, 5),
+                "gap": round(gap, 5),
+            })
+    return out
+
+
+def scene_report(objects, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
+                 overlap_eps=1e-4, ignore_floating=()):
+    """Run all checks. Returns a dict with the three problem lists and a bool
+    `ok` that is True only when every list is empty."""
+    overlaps = find_overlaps(objects, eps=overlap_eps)
+    floating = find_floating(objects, floor_z=floor_z, gap_tol=gap_tol,
+                             eps=overlap_eps, ignore=ignore_floating)
+    degenerate = find_degenerate(objects, min_thickness=min_thickness)
+    return {
+        "object_count": len(objects),
+        "overlaps": overlaps,
+        "floating": floating,
+        "degenerate": degenerate,
+        "ok": not (overlaps or floating or degenerate),
+    }
+
+
+def format_report(report):
+    """Human/agent-readable text summary."""
+    lines = []
+    lines.append("=== SCENE INSPECTION ===")
+    lines.append("objects: %d   status: %s" % (
+        report["object_count"], "PASS" if report["ok"] else "FAIL"))
+
+    if report["overlaps"]:
+        lines.append("\n[OVERLAPS] %d pair(s) interpenetrate:" % len(report["overlaps"]))
+        for o in report["overlaps"]:
+            lines.append("  - %s <-> %s  penetration(min)=%sm  xyz_overlap=%s"
+                         % (o["a"], o["b"], o["min_penetration"], o["overlap"]))
+    else:
+        lines.append("\n[OVERLAPS] none")
+
+    if report["floating"]:
+        lines.append("\n[FLOATING] %d object(s) hover above support:" % len(report["floating"]))
+        for f in report["floating"]:
+            lines.append("  - %s  bottom_z=%s support_z=%s gap=%sm"
+                         % (f["name"], f["bottom_z"], f["support_z"], f["gap"]))
+    else:
+        lines.append("\n[FLOATING] none")
+
+    if report["degenerate"]:
+        lines.append("\n[DEGENERATE] %d object(s) with near-zero thickness:" % len(report["degenerate"]))
+        for d in report["degenerate"]:
+            lines.append("  - %s  dims=%s thin_on=%s"
+                         % (d["name"], d["dims"], ",".join(d["thin_axes"])))
+    else:
+        lines.append("\n[DEGENERATE] none")
+
+    return "\n".join(lines)

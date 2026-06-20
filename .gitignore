@@ -1,0 +1,11 @@
+# transient run artifacts — never committed
+logs/
+renders/
+_tmp/
+snapshots/
+**/__pycache__/
+*.pyc
+*.blend1
+
+# keep the learning system + code tracked (LEARNINGS.md, references/, scripts/,
+# sops/, SKILL.md are intentionally NOT ignored)
