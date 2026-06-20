@@ -19,6 +19,18 @@ from . import camera as bk_camera
 from . import compat
 
 
+def _scene_has_refraction(scene):
+    """Any object with a material that requests refraction?"""
+    from . import material as bk_material
+    for obj in scene.objects:
+        if obj.type != "MESH":
+            continue
+        for slot in obj.material_slots:
+            if slot.material and bk_material.needs_refraction(slot.material):
+                return True
+    return False
+
+
 def _set_engine(scene, engine, samples):
     if engine == "CYCLES":
         compat.ensure_cycles_available()
@@ -27,10 +39,20 @@ def _set_engine(scene, engine, samples):
         scene.cycles.samples = samples
     else:
         scene.render.engine = compat.eevee_engine_id()
-        # EEVEE sampling attr name differs across versions; set what exists
         ee = getattr(scene, "eevee", None)
+        # EEVEE sampling attr name differs across versions; set what exists
         if ee is not None and hasattr(ee, "taa_render_samples"):
             ee.taa_render_samples = samples
+        # EEVEE renders glass/transmission as opaque unless scene raytracing
+        # (EEVEE Next) / SSR is on. Enable it only when a refractive material
+        # is present, so opaque scenes keep the cheaper path.
+        if ee is not None and _scene_has_refraction(scene):
+            if hasattr(ee, "use_raytracing"):
+                ee.use_raytracing = True       # EEVEE Next (4.2+/5.x)
+            if hasattr(ee, "use_ssr"):
+                ee.use_ssr = True              # legacy EEVEE
+            if hasattr(ee, "use_ssr_refraction"):
+                ee.use_ssr_refraction = True
 
 
 def _mean_luminance(filepath):
@@ -153,6 +175,10 @@ def canonical_views(out_dir, scene=None, basename="view", samples=64,
     if owns_log:
         log = RenderLog(os.path.join(out_dir, "render.log"))
     log.section("canonical_views engine=%s samples=%d res=%s" % (engine, samples, resolution))
+
+    # Set resolution FIRST so the auto-framing cameras compute FOV/ortho_scale
+    # against the real render aspect ratio (else the ortho top view clips).
+    scene.render.resolution_x, scene.render.resolution_y = resolution
 
     outputs = {}
 

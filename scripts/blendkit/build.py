@@ -21,8 +21,17 @@ def _new_mesh_object(name, collection=None):
     return ob, me
 
 
-def _finish(ob, me, bm, location):
+def _finish(ob, me, bm, location, smooth=None):
+    """smooth: None -> flat (boxes/planes); 'all' -> every face smooth
+    (spheres); 'sides' -> smooth curved sides but keep flat caps (cylinder/cone),
+    detected by the face normal being near-vertical."""
     bm.normal_update()
+    if smooth == "all":
+        for f in bm.faces:
+            f.smooth = True
+    elif smooth == "sides":
+        for f in bm.faces:
+            f.smooth = abs(f.normal.z) < 0.99  # cap normals are ~±Z -> stay flat
     bm.to_mesh(me)
     bm.free()
     me.update()
@@ -77,7 +86,7 @@ def add_cylinder(name="Cylinder", radius=0.5, height=1.0, segments=32,
         radius2=float(radius),
         depth=float(height),
     )
-    return _finish(ob, me, bm, location)
+    return _finish(ob, me, bm, location, smooth="sides")
 
 
 def add_cone(name="Cone", radius=0.5, height=1.0, segments=32,
@@ -88,7 +97,7 @@ def add_cone(name="Cone", radius=0.5, height=1.0, segments=32,
         bm, cap_ends=True, cap_tris=False, segments=int(segments),
         radius1=float(radius), radius2=0.0, depth=float(height),
     )
-    return _finish(ob, me, bm, location)
+    return _finish(ob, me, bm, location, smooth="sides")
 
 
 def add_uv_sphere(name="Sphere", radius=0.5, segments=32, rings=16,
@@ -98,7 +107,7 @@ def add_uv_sphere(name="Sphere", radius=0.5, segments=32, rings=16,
     bmesh.ops.create_uvsphere(
         bm, u_segments=int(segments), v_segments=int(rings), radius=float(radius),
     )
-    return _finish(ob, me, bm, location)
+    return _finish(ob, me, bm, location, smooth="all")
 
 
 def add_ground(name="Ground", size=20.0, location=(0.0, 0.0, 0.0), collection=None):

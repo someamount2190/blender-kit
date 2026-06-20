@@ -16,6 +16,10 @@ keep project-specific notes in that project's render log. Dedupe by signature.
 | `module_not_found_blendkit` | `ModuleNotFoundError: No module named 'blendkit'` | `scripts/` not on `sys.path` for this run | `sys.path.insert(0, <skill>/scripts)` before `from blendkit import …` (see `new_scene.py`). |
 | `stale_bound_box` | inspect/camera-aim wrong right after data-API edits | `obj.bound_box` / `matrix_world` are cached and lag un-flushed edits | Call `bpy.context.view_layer.update()` before reading; `inspect` computes AABBs from mesh verts to avoid this. |
 | `blender_exit_0_on_error` | script raised but `run.sh` returned 0 | Blender exits 0 on a `--python` exception by default | Pass `--python-exit-code 1` (run.sh does). |
+| `eevee_glass_opaque` | glass/transmission material renders solid black in EEVEE | EEVEE Next (4.2+/5.x) ignores refraction unless `scene.eevee.use_raytracing` is on (default False) | Enable `scene.eevee.use_raytracing` (+ legacy `use_ssr`/`use_ssr_refraction`) when a refractive material exists; set `use_screen_refraction`+`use_raytrace_refraction` on the material. `render` + `material.glass` do this. |
+| `flat_shaded_primitives` | spheres/cylinders look faceted (banding) | bmesh primitives default to flat shading | Set `face.smooth=True` (all faces for spheres; sides-only for cylinders/cones). `build` does this for curved primitives. |
+| `ortho_blueprint_aspect_clip` | top/blueprint view crops the scene corners | `ortho_scale` maps to the longer render axis; short axis clipped on non-square renders | Size `ortho_scale`/fit-distance from `scene.render.resolution_x/y` so both axes fit; set resolution before framing. `camera.frame_scene*` do this. |
+| `autoframe_dwarfs_subject` | the prop is tiny; a big floor fills the frame | auto-framing fit the whole AABB incl. the oversized ground | Exclude floor-like objects from framing bounds (`FLOOR_NAMES`), fall back to all geometry if none remain. `camera._scene_aabb` does this. |
 
 ## Notes that bite repeatedly
 - **`-b` (background) has no 3D-view context.** Anything that reads

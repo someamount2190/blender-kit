@@ -71,5 +71,19 @@ def glass(name="Glass", color=(1.0, 1.0, 1.0, 1.0), roughness=0.0, ior=1.45):
     mat, bsdf = _new_principled(name)
     compat.principled_set(bsdf, base_color=color, roughness=roughness,
                           transmission=1.0, ior=ior, metallic=0.0)
-    mat.use_screen_refraction = True
+    # Enable refraction on BOTH the legacy SSR flag and the EEVEE-Next raytrace
+    # flag (only the one that exists on this build matters). The scene-level
+    # raytracing toggle is enabled by the renderer when a refractive mat exists.
+    for attr in ("use_screen_refraction", "use_raytrace_refraction"):
+        if hasattr(mat, attr):
+            setattr(mat, attr, True)
     return mat
+
+
+def needs_refraction(mat):
+    """True if a material requests refraction (so the renderer can enable the
+    scene-level raytracing/SSR that EEVEE needs to actually show glass)."""
+    for attr in ("use_raytrace_refraction", "use_screen_refraction"):
+        if getattr(mat, attr, False):
+            return True
+    return False
