@@ -60,6 +60,7 @@ you actually viewed. If you cannot view the render, STOP and say so.
 | Make/adjust a material | `sops/02-material.md` |
 | A render/script failed | `sops/03-debug-failure.md` |
 | Verify Blender / first run / install elsewhere | `sops/04-env-verify.md` |
+| Tactical-level design pass (layout/cover/lighting reads) | `sops/05-tactical-design.md` |
 
 ## The toolkit (`scripts/blendkit/`, import after adding `scripts/` to sys.path)
 - `compat`     version detect + Principled socket shim + engine ids + Cycles enable.
@@ -75,3 +76,17 @@ you actually viewed. If you cannot view the render, STOP and say so.
 - `debug`      `report()/classify_file()` error classifier consulting memory.
 
 Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
+
+## Design judgment (grounded, render-verified)
+For tactical scenes, follow `sops/05-tactical-design.md`. It is backed by:
+- `DESIGN_PRINCIPLES.md` — 7 principles (P1–P7), each canon-cited and proven on a
+  violating/adhering render pair with a discriminating metric.
+- `CLICHES.md` — debunked defaults to AVOID (leading lines, trusting a
+  screenshot/plan, auto-flagging dead-ends, gratuitous verticality).
+- `design/CONFLICTS.md` — named tradeoffs + default leans (anchor vs occlusion;
+  fairness vs expressive asymmetry).
+- `design/metrics.py` — image checks (`summary_for(png)`); they capture ~half of
+  "good" and are colour-blind + dark-scene-biased — judge the final read by eye.
+Same anti-poison rule as LEARNINGS.md: record a principle only after a render
+verified it. Canon C1 (book.leveldesignbook.com) is CC BY-NC-SA — flag if used
+commercially.

@@ -58,6 +58,7 @@ Entry format:
 - principle: A goal/exit lit brighter than its surroundings reads as the destination and pulls the player toward it. Flat, uniform lighting gives no directional cue, even with identical geometry. Guidance can come from light alone — no layout change needed.
 - demonstrated_by: `_tmp/design/pass6_lighting/pass6_lighting_pair.png` — IDENTICAL two-exit room; only lighting changed. V (flat): contrast 0.043, balance.dx 0.000, symmetry 0.999 — both exits equal, no cue. A (right exit lit): contrast 0.173 (4×), balance.dx +0.055 (weight pulls to the lit exit), symmetry 0.655, focal_ratio 4.25→7.15. Viewed: instant pull to the glowing exit.
 - caveat: source warns "Don't make the hint too obvious, since that will lessen the feeling of discovery" — over-lighting one path kills exploration. This is the same "focal anchor" outcome as P1/P3 but via a DIFFERENT lever (light, not mass), so it can fight P-balance/fairness in symmetric competitive maps (Phase-2 conflict).
+- CORRECTION (Phase 2, conflict2): P6 was stated too universally. Directing the player by lighting one path brighter applies to single-player/PvE. In competitive PvP it must NOT be used to favour one team's approach — lighting stays symmetric and serves readability only (see CONFLICTS.md: P3/P6 vs P7).
 
 ### P7 — Symmetry for competitive fairness   [Balance]  (canon: C1)
 - source: https://book.leveldesignbook.com/process/combat/balance ("the most straightforward way to balance a map is to use symmetry"; mirror vs radial; "prioritize fairness over balance"; symmetry "feels artificial")

@@ -45,7 +45,14 @@ def contrast(img):
 def value_entropy(img, bins=8):
     """Shannon entropy (bits) of the luminance histogram. MASSING signal: a
     scene that reads as a few big value groups has LOW entropy; value clutter
-    (many competing values) has HIGH entropy."""
+    (many competing values) has HIGH entropy.
+
+    LIMITATION (found in design Phase 3): this penalizes deliberately DARK /
+    dramatic scenes — a large dark field collapses the histogram to one bin, so
+    low entropy can mean 'good dark tactical lighting', NOT 'bad massing'. Do not
+    chase this metric on dark scenes; judge massing by eye (see CONFLICTS.md /
+    SOP-05 gate 8). The `symmetry` metric is likewise confounded by off-axis
+    lighting — only valid under flat/centered/top-down views."""
     lum = _lum(img).ravel()
     hist, _ = np.histogram(lum, bins=bins, range=(0.0, 1.0), density=False)
     p = hist.astype(np.float64)

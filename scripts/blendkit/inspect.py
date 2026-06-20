@@ -75,3 +75,23 @@ def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
     if print_it:
         print(inspect_core.format_report(report))
     return report
+
+
+def player_fit(scene=None, player_name="PlayerRef", print_it=True):
+    """Design SOP-05 gate (P4): does the player reference fit? Place a
+    1.0x1.8 m box named `player_name` in a passage/doorway; this returns the
+    overlaps between it and any other geometry. Empty list == fits.
+
+    Promoted from the design Phase-3 finding: player-fit is the cheapest,
+    most objective tactical-design check (uses the skill's own AABB inspect).
+    """
+    report = scene_report(scene, print_it=False)
+    overlaps = [o for o in report["overlaps"] if player_name in (o["a"], o["b"])]
+    if print_it:
+        if overlaps:
+            print("PLAYER FIT: FAIL — %r collides with: %s" % (
+                player_name, ", ".join(o["a"] if o["b"] == player_name else o["b"]
+                                       for o in overlaps)))
+        else:
+            print("PLAYER FIT: PASS — %r clears all geometry" % player_name)
+    return overlaps
