@@ -43,6 +43,34 @@ def concrete(name="Concrete", color=(0.55, 0.55, 0.53, 1.0)):
     return mat
 
 
+def foliage(name="Foliage", color=(0.12, 0.34, 0.10, 1.0), roughness=0.8,
+            translucency=0.3):
+    """Matte leaf/frond green with optional TRANSLUCENCY so back-lit leaves glow
+    (Diffuse + Translucent BSDF mix). translucency=0 -> plain matte. The
+    translucent tint is a lighter, warmer green (light passing through a leaf)."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    diff = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    diff.inputs["Color"].default_value = color
+    diff.inputs["Roughness"].default_value = roughness
+    if translucency > 0:
+        trans = nt.nodes.new("ShaderNodeBsdfTranslucent")
+        trans.inputs["Color"].default_value = (
+            min(color[0] * 1.5 + 0.05, 1.0), min(color[1] * 1.35 + 0.05, 1.0),
+            min(color[2] * 1.2, 1.0), 1.0)
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        mix.inputs[0].default_value = float(translucency)
+        nt.links.new(diff.outputs[0], mix.inputs[1])
+        nt.links.new(trans.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    else:
+        nt.links.new(diff.outputs[0], out.inputs["Surface"])
+    return mat
+
+
 def metal(name="Metal", color=(0.8, 0.8, 0.82, 1.0), roughness=0.25):
     mat, bsdf = _new_principled(name)
     compat.principled_set(bsdf, base_color=color, metallic=1.0, roughness=roughness)
