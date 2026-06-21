@@ -71,6 +71,39 @@ def foliage(name="Foliage", color=(0.12, 0.34, 0.10, 1.0), roughness=0.8,
     return mat
 
 
+def bark(name="Bark", plate=(0.36, 0.22, 0.13, 1.0), furrow=(0.15, 0.08, 0.04, 1.0),
+         roughness=0.9, scale=6.0):
+    """Procedural tree bark: Voronoi DISTANCE_TO_EDGE makes dark furrow lines
+    between lighter plates (pine/conifer reddish-brown by default). Cells are
+    stretched vertically (taller plates). Object coords, so it wraps a trunk."""
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, metallic=0.0, roughness=roughness, specular=0.2)
+    base = compat.principled_socket(bsdf, "base_color")
+    nt = mat.node_tree
+    texco = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (scale, scale, scale * 0.45)  # tall plates
+    nt.links.new(texco.outputs["Object"], mapping.inputs["Vector"])
+    vor = nt.nodes.new("ShaderNodeTexVoronoi")
+    try:
+        vor.feature = "DISTANCE_TO_EDGE"
+    except Exception:
+        pass
+    if "Scale" in vor.inputs:
+        vor.inputs["Scale"].default_value = 1.0
+    nt.links.new(mapping.outputs["Vector"], vor.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    cr = ramp.color_ramp
+    cr.elements[0].position = 0.0
+    cr.elements[0].color = furrow
+    cr.elements[1].position = 0.14
+    cr.elements[1].color = plate
+    out_sock = vor.outputs["Distance"] if "Distance" in vor.outputs else vor.outputs[0]
+    nt.links.new(out_sock, ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], base)
+    return mat
+
+
 def metal(name="Metal", color=(0.8, 0.8, 0.82, 1.0), roughness=0.25):
     mat, bsdf = _new_principled(name)
     compat.principled_set(bsdf, base_color=color, metallic=1.0, roughness=roughness)
