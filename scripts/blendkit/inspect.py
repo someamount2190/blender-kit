@@ -262,3 +262,85 @@ def format_failures(report):
     if report["ok"]:
         lines.append("  no below-ground, floating, or degenerate objects")
     return "\n".join(lines)
+
+
+# --- central-axis (coaxial) alignment -------------------------------------
+
+def axis_alignment(scene=None, long_axis="Y", tol=0.006, ignore=("Ground", "Floor"),
+                   print_it=True):
+    """DIMENSIONS check: do the parts share ONE central axis (the design's
+    'center of gravity' line), or does a part sit OFF that axis?
+
+    A part resting on the floor by its own bottom but with a different thickness
+    ends up with its CENTRELINE at a different height than its neighbours (a thin
+    blade sits lower than a fat grip). For an assembled symmetric object (sword,
+    bottle, column, tool) every part should be CONCENTRIC on the same axis and
+    equidistant about it.
+
+    Picks the central axis as the MEDIAN of part centres in the two axes
+    perpendicular to `long_axis` (robust to a few stragglers), then flags any
+    part whose centre is more than `tol` off that axis. Also reports the
+    volume-weighted centre of gravity. Returns {axis_perp_pos, cog, components,
+    off_axis, ok}."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    comps = []
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.hide_render:
+            continue
+        if any(n in obj.name for n in ignore):
+            continue
+        mn, mx = world_aabb(obj)
+        center = [(mn[k] + mx[k]) / 2.0 for k in range(3)]
+        vol = (mx[0] - mn[0]) * (mx[1] - mn[1]) * (mx[2] - mn[2])
+        comps.append({"name": obj.name, "center": center, "vol": vol})
+    if len(comps) < 2:
+        return {"applicable": False, "reasoning": "need >=2 parts", "ok": True}
+
+    ai = {"X": 0, "Y": 1, "Z": 2}[long_axis]
+    perp = [k for k in range(3) if k != ai]
+
+    def _median(vals):
+        v = sorted(vals)
+        n = len(v)
+        return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+    axis_pos = {p: _median([c["center"][p] for c in comps]) for p in perp}
+    tv = sum(c["vol"] for c in comps) or 1e-9
+    cog = [sum(c["vol"] * c["center"][k] for c in comps) / tv for k in range(3)]
+
+    results, off_axis = [], []
+    for c in comps:
+        d = math.sqrt(sum((c["center"][p] - axis_pos[p]) ** 2 for p in perp))
+        results.append({"name": c["name"], "offset": round(d, 4),
+                        "perp": {"XYZ"[p]: round(c["center"][p], 4) for p in perp}})
+        if d > tol:
+            off_axis.append(c["name"])
+
+    report = {"applicable": True, "long_axis": long_axis,
+              "axis_perp_pos": {"XYZ"[p]: round(axis_pos[p], 4) for p in perp},
+              "cog": [round(v, 4) for v in cog], "components": results,
+              "off_axis": off_axis, "tol": tol, "ok": not off_axis}
+    if print_it:
+        print(format_alignment(report))
+    return report
+
+
+def format_alignment(report):
+    if not report.get("applicable", True):
+        return "=== AXIS ALIGNMENT: n/a (need >=2 parts) ==="
+    lines = ["=== AXIS ALIGNMENT (%s-axis): %s ===" % (
+        report["long_axis"], "ALIGNED" if report["ok"] else "OFF-AXIS PARTS")]
+    lines.append("  central axis at %s ; centre-of-gravity %s ; tol %.3f" % (
+        report["axis_perp_pos"], report["cog"], report["tol"]))
+    for c in sorted(report["components"], key=lambda r: -r["offset"]):
+        flag = "  <-OFF-AXIS" if c["name"] in report["off_axis"] else ""
+        lines.append("  %-14s offset=%.4f  perp=%s%s" % (
+            c["name"], c["offset"], c["perp"], flag))
+    if not report["ok"]:
+        lines.append("  -> centre every part on the SAME axis (set the perpendicular "
+                     "coords equal); don't rest mismatched-thickness parts on the floor.")
+    return "\n".join(lines)
