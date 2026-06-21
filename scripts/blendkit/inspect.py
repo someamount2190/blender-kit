@@ -186,21 +186,22 @@ def _aabb_gap(a_min, a_max, b_min, b_max):
     return g ** 0.5
 
 
-def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.02,
+def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.003,
                  require_connected=True, ignore=("Ground", "Floor"), print_it=True):
     """Catch the placement FAILURE MODES the design checks miss — run BEFORE
     shipping ANY model (it works even when you skip the noisy overlap report on a
     dense organic build):
 
       * below_ground — a mesh dips below the floor (z < floor_z - below_tol).
-      * floating     — a part NOT connected to the model: its AABB is more than
-                       `connect_eps` (default 2 cm) from EVERY other part. STRICT
-                       — a gap means floating; "close" is NOT connected. Every
-                       part of a model must touch/overlap another (set
-                       require_connected=False for scenes of deliberately-separate
-                       props). LIMIT: AABB-based, so a part whose bounding box
-                       happens to overlap another's despite a real mesh gap can
-                       slip through — see references/failures/.
+      * floating     — parts NOT in the model's single connected component. The
+                       whole model must be ONE connected piece (union-find over
+                       the AABB-proximity graph, parts within `connect_eps`=3 mm
+                       are joined); any part in a smaller DETACHED ISLAND (parts
+                       touching each other but not the body) is floating. A gap >
+                       3 mm = detached; "close" is NOT connected. (Set
+                       require_connected=False for scenes of separate props.)
+                       LIMIT: AABB-based — a part whose bbox overlaps another's
+                       despite a real mesh gap can still slip; verify by eye.
       * degenerate   — zero-scale or non-finite transform.
 
     Returns {below_ground, floating, degenerate, ok}."""
@@ -222,12 +223,35 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.02,
 
     floating = []
     if require_connected and len(objs) > 1:
-        for i, a in enumerate(objs):
-            connected = any(
-                _aabb_gap(a["min"], a["max"], b["min"], b["max"]) <= connect_eps
-                for j, b in enumerate(objs) if j != i)
-            if not connected:
-                floating.append(a["name"])
+        # GLOBAL connectivity: the model must be ONE connected component, not just
+        # "every part touches something". A detached SUB-ASSEMBLY (parts touching
+        # each other but not the body) is still floating. Union-find over the
+        # AABB-proximity graph; flag every part not in the largest component.
+        parent = list(range(len(objs)))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for i in range(len(objs)):
+            for j in range(i + 1, len(objs)):
+                if _aabb_gap(objs[i]["min"], objs[i]["max"],
+                             objs[j]["min"], objs[j]["max"]) <= connect_eps:
+                    parent[find(i)] = find(j)
+        comps = {}
+        for i in range(len(objs)):
+            comps.setdefault(find(i), []).append(i)
+        if len(comps) > 1:
+            def _vol(i):
+                o = objs[i]
+                return ((o["max"][0] - o["min"][0]) * (o["max"][1] - o["min"][1])
+                        * (o["max"][2] - o["min"][2]))
+            main = max(comps.values(), key=lambda comp: sum(_vol(i) for i in comp))
+            for comp in comps.values():               # the body = the biggest mass
+                if comp is not main:
+                    floating.extend(objs[i]["name"] for i in comp)
 
     degenerate = []
     for o in objs:
