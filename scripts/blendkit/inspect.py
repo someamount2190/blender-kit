@@ -6,6 +6,7 @@ the logic stays testable without Blender.
 """
 
 import bpy
+import bmesh
 import mathutils
 
 from . import inspect_core
@@ -95,3 +96,78 @@ def player_fit(scene=None, player_name="PlayerRef", print_it=True):
         else:
             print("PLAYER FIT: PASS — %r clears all geometry" % player_name)
     return overlaps
+
+
+# --- topology audit -------------------------------------------------------
+
+def topology_report(scene=None, only_meshes=True, include_hidden=True,
+                    merge_dist=1e-5, print_it=True):
+    """Audit mesh hygiene per object: quad/tri/ngon face counts, double verts,
+    and non-manifold edges (boundary edges of open meshes like a ground plane
+    count as non-manifold — expected). Same 'measure and surface it' ethos as the
+    spatial report. `ok` is True when no object has n-gons or double verts.
+
+    These matter for SUBDIVISION / ANIMATION / EXPORT, not for still-render
+    blockouts. Clean a flagged mesh with build.cleanup(obj) or build's clean=True."""
+    scene = scene or bpy.context.scene
+    objs = []
+    tot = {"quads": 0, "tris": 0, "ngons": 0, "doubles": 0, "nonmanifold": 0}
+    for obj in scene.objects:
+        if only_meshes and obj.type != "MESH":
+            continue
+        if not include_hidden and obj.hide_render:
+            continue
+        me = obj.data
+        quads = tris = ngons = 0
+        for p in me.polygons:
+            n = p.loop_total
+            if n == 4:
+                quads += 1
+            elif n == 3:
+                tris += 1
+            elif n > 4:
+                ngons += 1
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        before = len(bm.verts)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=merge_dist)
+        doubles = before - len(bm.verts)
+        nonman = sum(1 for e in bm.edges if not e.is_manifold)
+        bm.free()
+        rec = {"name": obj.name, "faces": quads + tris + ngons, "quads": quads,
+               "tris": tris, "ngons": ngons, "doubles": doubles,
+               "nonmanifold_edges": nonman}
+        objs.append(rec)
+        tot["quads"] += quads
+        tot["tris"] += tris
+        tot["ngons"] += ngons
+        tot["doubles"] += doubles
+        tot["nonmanifold"] += nonman
+
+    report = {"objects": objs, "totals": tot,
+              "ok": tot["ngons"] == 0 and tot["doubles"] == 0,
+              "ngon_objects": [o["name"] for o in objs if o["ngons"]],
+              "double_objects": [o["name"] for o in objs if o["doubles"]]}
+    if print_it:
+        print(format_topology(report))
+    return report
+
+
+def format_topology(report):
+    lines = ["=== TOPOLOGY: %s ===" % ("CLEAN" if report["ok"] else "HAS N-GONS/DOUBLES")]
+    for o in report["objects"]:
+        flag = ""
+        if o["ngons"]:
+            flag += " <-NGON"
+        if o["doubles"]:
+            flag += " <-DOUBLES"
+        lines.append("  %-16s faces=%-4d quad=%-4d tri=%-4d ngon=%-3d doubles=%-3d nonmanifold=%d%s"
+                     % (o["name"], o["faces"], o["quads"], o["tris"], o["ngons"],
+                        o["doubles"], o["nonmanifold_edges"], flag))
+    t = report["totals"]
+    lines.append("  TOTAL  quad=%d tri=%d ngon=%d doubles=%d" % (
+        t["quads"], t["tris"], t["ngons"], t["doubles"]))
+    if not report["ok"]:
+        lines.append("  -> clean with build.cleanup(obj) or build's clean=True "
+                     "(only needed for subdiv/animation/export).")
+    return "\n".join(lines)

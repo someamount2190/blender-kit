@@ -21,6 +21,21 @@ keep project-specific notes in that project's render log. Dedupe by signature.
 | `ortho_blueprint_aspect_clip` | top/blueprint view crops the scene corners | `ortho_scale` maps to the longer render axis; short axis clipped on non-square renders | Size `ortho_scale`/fit-distance from `scene.render.resolution_x/y` so both axes fit; set resolution before framing. `camera.frame_scene*` do this. |
 | `autoframe_dwarfs_subject` | the prop is tiny; a big floor fills the frame | auto-framing fit the whole AABB incl. the oversized ground | Exclude floor-like objects from framing bounds (`FLOOR_NAMES`), fall back to all geometry if none remain. `camera._scene_aabb` does this. |
 
+## Mesh topology (quads / n-gons / clean geometry)
+- Default primitives are quad-dominant but **cylinders/cones ship n-gon caps**,
+  cones/spheres have tris, and abutting caps are hidden interior faces. This is
+  FINE for still-render blockouts (Cycles/EEVEE triangulate internally; a flat
+  n-gon cap is clean). It only matters for **subdivision / animation / export**.
+- Audit with `inspect.topology_report()` — per-object quad/tri/n-gon/double/
+  non-manifold counts. Non-manifold edges flag OPEN holes (boundary edges of a
+  plane are expected).
+- Clean with `build.cleanup(obj)` or a builder's `clean=True`: merges doubles,
+  removes n-gons (quads where coplanar via triangulate→join_triangles, tris at
+  genuine points), recalc normals. Off by default — opt in when you need it.
+- GOTCHA found building this: `bmesh.ops.grid_fill` on a single circular cap loop
+  fails silently and leaves the cap an OPEN HOLE. Use triangulate→join_triangles
+  instead; the topology audit's non-manifold count catches the holes.
+
 ## Notes that bite repeatedly
 - **`-b` (background) has no 3D-view context.** Anything that reads
   `context.active_object`, `context.selected_objects`, `context.area`, or a tool
