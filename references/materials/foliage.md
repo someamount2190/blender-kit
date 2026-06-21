@@ -15,3 +15,7 @@ material.diffuse(color=(0.12,0.34,0.10), roughness 0.8) for fronds/leaves. Singl
 ## 2026-06-21 — translucent leaf shader (TODO done)
 material.foliage(color, roughness, translucency) added to material.py: a Diffuse BSDF mixed with a Translucent BSDF (factor ~translucency 0.3) whose tint is a lighter/warmer green (light through a leaf). Fulfils the v1 TODO. ONLY visible with a BACKLIGHT (sun behind the leaves relative to camera) -- front-lit leaves look the same as plain diffuse. Use 2 tints (darker inner / lighter outer fronds) for crown depth.
 - verified_by: _tmp/coconut/coconut_v3_persp.png — backlit fronds glow
+
+## 2026-06-21 — pine/conifer green tint
+Conifer needles are DARKER and bluer than palm fronds: material.foliage(color ~(0.06,0.18,0.08) dark lower / (0.10,0.26,0.11) lighter upper), translucency ~0.22-0.28. Two tints (dark lower tiers, lighter upper) for crown depth. Same Diffuse+Translucent shader as the palm; backlight to show translucency.
+- verified_by: _tmp/pine/pine_persp.png
