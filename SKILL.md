@@ -27,22 +27,48 @@ trust your mental picture of the scene — render it and look.**
 
 ## THE MANDATORY LOOP (never report "done" until all of it has run)
 ```
-build (data API + bmesh, NEVER bpy.ops)
-  -> preflight (lights? camera aimed? NaN/zero-scale?)  [abort if fail]
-  -> render canonical views + inspect.scene_report
+DESIGN FIRST (representational / multi-part / character / organic) — SOP-07:
+  scaffold the plan:  python scripts/plan_build.py "<object>"
+  fill it: WHAT (proportions) + VISUAL (fetch+VIEW ref) + HOW (construction
+           method — research the craft, not your prior) + FAILURES (common
+           mistakes + the guard) + DECOMPOSE (part -> technique -> check)
+  -> design_gate must PASS. NO bmesh/geometry until it does.
+then BUILD (data API + bmesh, NEVER bpy.ops)
+  -> preflight.check(plan_path=_tmp/<slug>_plan.md)   [ABORTS if design gate
+     incomplete OR no light / camera not aimed / NaN / zero-scale]
+  -> render canonical views + inspect.scene_report (+ failure_scan, and the
+     check_ratios/placement/alignment/angles quartet for multi-part)
   -> VIEW the PNGs with your image tool AND read the inspect report
-  -> fix overlaps / floating / clipping / bad scale
+  -> fix overlaps / floating / clipping / bad scale / wrong ratios
   -> repeat until it visually holds
   -> THEN report, citing the render you looked at
 ```
-You may not say a scene is finished from code alone. "Looks good" requires a PNG
-you actually viewed. If you cannot view the render, STOP and say so.
+You may not write geometry before the design gate passes, and you may not say a
+scene is finished from code alone. "Looks good" requires a PNG you actually
+viewed. If you cannot view the render, STOP and say so.
+
+> Why DESIGN is step 0: a 3D anime head was attempted by jumping straight to
+> geometry with only proportions researched — no construction-method or failure
+> research, no plan — and it came out broken. Researching the WHAT is not enough;
+> research the HOW and the FAILURE MODES and commit a plan FIRST. See SOP-07 and
+> `references/failures/skipped-design-phase`.
 
 ## Hard rules
-0. **Building a real-world object? Research proportions FIRST.** Don't model a
-   sword/chair/car/etc. from your prior — get 5–10 sourced references, form a
-   held belief, build to it. See `references/proportions.md` (held-beliefs
-   library) and SOP-00 Gate 1.5. Skip for abstract/blockout scenes.
+0. **DESIGN BEFORE GEOMETRY (representational / multi-part / character / organic).**
+   Run **SOP-07** first: scaffold + fill the BUILD PLAN — proportions (WHAT) +
+   reference (VISUAL, fetch & VIEW) + **construction method (HOW — research the
+   craft, not your prior)** + **failure modes** + decomposition (part→technique→
+   check). `plan.design_gate()` must PASS; `preflight.check(plan_path=…)` ABORTS
+   the render until it does. Researching only proportions is NOT enough — that is
+   exactly what broke the anime head. Skip ONLY for an abstract primitive blockout.
+0b. **Design the FEATURE PARTS first; place them by LOGIC, not vibes.** Identify
+   the identity/function parts — the "business end" (carrier = aircraft + island,
+   NOT the hull; tank = turret + gun; cathedral = spire + facade). Give EACH real
+   articulated geometry (a part breakdown, never a single blob) AND a functional
+   PLACEMENT RULE (aircraft spotted clear of the landing area, noses outboard;
+   island at the starboard edge). Verify with `check_placement` / `check_clearance`
+   (keep-out zones). The body SUPPORTS the feature parts — do not spend the design
+   budget on the mass and scatter the features as afterthoughts. Plan §5; SOP-06.
 1. **Geometry/edits: `bpy.data` + `bmesh` only, never `bpy.ops`.** Ops depend on
    mode/active-object/area context that does not exist in `-b`. Use `blendkit.build`.
 2. **All rotation through `transform.set_rotation_deg` (DEGREES in).** Stops the
@@ -59,6 +85,7 @@ you actually viewed. If you cannot view the render, STOP and say so.
 ## Routing — pick the SOP, follow its numbered gates (no gate may be skipped)
 | Task | SOP |
 |------|-----|
+| **FIRST for any real-world/multi-part/character/organic build — design + plan** | `sops/07-design-first.md` |
 | Build a new scene from scratch | `sops/00-new-scene.md` |
 | Modify an existing .blend | `sops/01-modify-blend.md` |
 | Make/adjust a material | `sops/02-material.md` |
@@ -75,7 +102,8 @@ you actually viewed. If you cannot view the render, STOP and say so.
 - `light`      `three_point`, `sun`, `world_sky`.
 - `camera`     `frame_scene` (auto-fit), `frame_scene_ortho_top` (blueprint), `orbit_positions`.
 - `render`     `canonical_views` (persp+front+top + contact sheet + log), Cycles auto-fallback.
-- `preflight`  `check()` cheap pre-render gate.
+- `plan`       `scaffold()` the BUILD PLAN + `design_gate()` (SOP-07). Start a build with `scripts/plan_build.py "<object>"`.
+- `preflight`  `check(plan_path=…)` cheap pre-render gate; ABORTS on an incomplete design plan too.
 - `inspect_core` PURE python AABB overlap/float/degenerate detector (unit-testable).
 - `inspect`    bpy adapter -> `scene_report()`.
 - `debug`      `report()/classify_file()` error classifier consulting memory.

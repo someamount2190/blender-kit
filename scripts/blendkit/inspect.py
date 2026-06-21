@@ -463,6 +463,201 @@ def format_align_pairs(report):
     return "\n".join(lines)
 
 
+def _obj_by_name(scene, name):
+    for obj in scene.objects:
+        if obj.name == name and obj.type == "MESH":
+            return obj
+    return None
+
+
+def check_placement(scene=None, specs=None, tol=0.05, print_it=True):
+    """PLACEMENT check: is a part at the expected ABSOLUTE position on an axis
+    (e.g. a turret at the right station along the hull)? Complements
+    check_alignment (part-vs-part) and check_ratios (sizes) — a part can be the
+    right size and symmetric yet sit too far forward/aft. Each spec is
+    (label, part, axis, expected, [mode]) with axis x/y/z, mode center/min/max
+    (default center). Flags |pos - expected| > tol.
+
+    e.g. ('T1 station','T1Box','x', 3.15) — turret 1 centred at x=3.15."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    results, bad = [], []
+    for sp in (specs or []):
+        label, part, axis, exp = sp[0], sp[1], sp[2], sp[3]
+        mode = sp[4] if len(sp) > 4 else "center"
+        box = _part_aabb(scene, part)
+        if box is None:
+            results.append({"label": label, "status": "MISSING PART"})
+            bad.append(label)
+            continue
+        k = _AX[axis]
+        pos = (box[0][k] if mode == "min" else box[1][k] if mode == "max"
+               else (box[0][k] + box[1][k]) / 2.0)
+        diff = abs(pos - exp)
+        ok = diff <= tol
+        results.append({"label": label, "axis": axis, "pos": round(pos, 3),
+                        "expected": exp, "diff": round(diff, 3), "ok": ok})
+        if not ok:
+            bad.append(label)
+    report = {"placements": results, "off": bad, "ok": not bad, "tol": tol}
+    if print_it:
+        print(format_placement(report))
+    return report
+
+
+def format_placement(report):
+    lines = ["=== PLACEMENT CHECK: %s (tol %.3f) ===" % (
+        "OK" if report["ok"] else "OFF", report["tol"])]
+    for r in report["placements"]:
+        if "status" in r:
+            lines.append("  %-22s %s" % (r["label"], r["status"]))
+        else:
+            lines.append("  %-22s %s=%.3f expected=%.3f diff=%.3f%s" % (
+                r["label"], r["axis"], r["pos"], r["expected"], r["diff"],
+                "" if r["ok"] else "  <-OFF"))
+    return "\n".join(lines)
+
+
+def _principal_axis(obj):
+    """Dominant axis (unit vector, world space) of the mesh point cloud via power
+    iteration on the covariance matrix — for an elongated part (barrel, mast,
+    funnel) this IS its long axis, so it captures rake/elevation that an
+    axis-aligned bbox would miss. Returns None for <2 verts."""
+    mw = obj.matrix_world
+    pts = [mw @ v.co for v in obj.data.vertices]
+    n = len(pts)
+    if n < 2:
+        return None
+    cx = sum(p.x for p in pts) / n
+    cy = sum(p.y for p in pts) / n
+    cz = sum(p.z for p in pts) / n
+    cxx = cxy = cxz = cyy = cyz = czz = 0.0
+    for p in pts:
+        dx, dy, dz = p.x - cx, p.y - cy, p.z - cz
+        cxx += dx * dx; cxy += dx * dy; cxz += dx * dz
+        cyy += dy * dy; cyz += dy * dz; czz += dz * dz
+    C = ((cxx, cxy, cxz), (cxy, cyy, cyz), (cxz, cyz, czz))
+    v = [1.0, 0.3, 0.17]                       # seed off the principal axes
+    for _ in range(50):
+        nv = [C[0][0] * v[0] + C[0][1] * v[1] + C[0][2] * v[2],
+              C[1][0] * v[0] + C[1][1] * v[1] + C[1][2] * v[2],
+              C[2][0] * v[0] + C[2][1] * v[1] + C[2][2] * v[2]]
+        m = math.sqrt(nv[0] ** 2 + nv[1] ** 2 + nv[2] ** 2) or 1e-12
+        v = [nv[0] / m, nv[1] / m, nv[2] / m]
+    return mathutils.Vector(v)
+
+
+def check_angles(scene=None, specs=None, tol_deg=6.0, print_it=True):
+    """ANGLE check: is a part ORIENTED right (barrel elevation, funnel/mast rake,
+    turret facing)? Each spec is (label, part, expected_dir, [tol_deg]) where
+    expected_dir=(x,y,z) is the world direction the part's LONG axis should lie
+    along (SIGN-AGNOSTIC — (1,0,0) and (-1,0,0) are the same line). Computes the
+    part's principal axis (PCA) and flags angle > tol.
+
+    e.g. ('barrels level','T1Bbl',(1,0,0)) horizontal; ('mast vertical','Mainmast',
+    (0,0,1)); ('funnel rake','Funnel',(math.sin(r),0,math.cos(r))) raked back."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    results, bad = [], []
+    for sp in (specs or []):
+        label, part, exp = sp[0], sp[1], sp[2]
+        tol = sp[3] if len(sp) > 3 else tol_deg
+        obj = _obj_by_name(scene, part)
+        if obj is None:
+            results.append({"label": label, "status": "MISSING PART"})
+            bad.append(label)
+            continue
+        pa = _principal_axis(obj)
+        e = mathutils.Vector(exp)
+        if pa is None or e.length < 1e-9:
+            results.append({"label": label, "status": "DEGENERATE"})
+            bad.append(label)
+            continue
+        cosang = min(1.0, max(-1.0, abs(pa.dot(e.normalized()))))
+        ang = math.degrees(math.acos(cosang))
+        ok = ang <= tol
+        results.append({"label": label, "angle_deg": round(ang, 2),
+                        "tol_deg": tol, "ok": ok})
+        if not ok:
+            bad.append(label)
+    report = {"angles": results, "off": bad, "ok": not bad}
+    if print_it:
+        print(format_angles(report))
+    return report
+
+
+def check_clearance(scene=None, specs=None, print_it=True):
+    """PLACEMENT-LOGIC check: do feature parts respect a functional KEEP-OUT zone
+    (e.g. parked aircraft must stay CLEAR of the carrier's landing area; furniture
+    clear of a doorway swing; props clear of a player path)? Each spec is
+    (label, zone, prefixes) where zone=(cx, cy, half_x, half_y, rot_z_deg) is a
+    rectangle in the XY plane (any z) and prefixes is a list of object-name
+    prefixes to test. A part VIOLATES if its XY footprint intrudes the zone.
+    Flags every intruding part. This enforces that placement follows a RULE, not
+    eyeballing."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    results, bad = [], []
+    for sp in (specs or []):
+        label, zone, prefixes = sp[0], sp[1], sp[2]
+        cx, cy, hx, hy, rot = zone
+        ca, sa = math.cos(math.radians(-rot)), math.sin(math.radians(-rot))
+        intruders = []
+        for obj in scene.objects:
+            if obj.type != "MESH" or obj.hide_render:
+                continue
+            if not any(obj.name.startswith(p) for p in prefixes):
+                continue
+            mn, mx = world_aabb(obj)
+            px, py = (mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0
+            r = 0.5 * max(mx[0] - mn[0], mx[1] - mn[1])      # footprint radius
+            dx, dy = px - cx, py - cy
+            lx = dx * ca - dy * sa                            # into zone-local frame
+            ly = dx * sa + dy * ca
+            if abs(lx) < hx + r and abs(ly) < hy + r:
+                intruders.append(obj.name)
+        ok = not intruders
+        results.append({"label": label, "intruders": intruders, "ok": ok})
+        if not ok:
+            bad.append(label)
+    report = {"clearances": results, "off": bad, "ok": not bad}
+    if print_it:
+        print(format_clearance(report))
+    return report
+
+
+def format_clearance(report):
+    lines = ["=== CLEARANCE CHECK: %s ===" % ("OK" if report["ok"] else "INTRUSION")]
+    for r in report["clearances"]:
+        if r["ok"]:
+            lines.append("  %-22s clear" % r["label"])
+        else:
+            shown = ", ".join(r["intruders"][:8]) + (
+                " …(+%d)" % (len(r["intruders"]) - 8) if len(r["intruders"]) > 8 else "")
+            lines.append("  %-22s INTRUDERS: %s  <-keep clear" % (r["label"], shown))
+    return "\n".join(lines)
+
+
+def format_angles(report):
+    lines = ["=== ANGLE CHECK: %s ===" % ("OK" if report["ok"] else "OFF")]
+    for r in report["angles"]:
+        if "status" in r:
+            lines.append("  %-22s %s" % (r["label"], r["status"]))
+        else:
+            lines.append("  %-22s off-axis=%.2f deg (tol %.1f)%s" % (
+                r["label"], r["angle_deg"], r["tol_deg"], "" if r["ok"] else "  <-OFF"))
+    return "\n".join(lines)
+
+
 def format_alignment(report):
     if not report.get("applicable", True):
         return "=== AXIS ALIGNMENT: n/a (need >=2 parts) ==="

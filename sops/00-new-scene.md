@@ -15,17 +15,45 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
   do NOT guess dimensions from your prior — that yields "slightly off scale /
   edge & point placement" errors.
 - **Consult FIRST:** `references/objects/INDEX.md` → if the object has an entry,
-  open `references/objects/<slug>.md` and build from it (skip re-research).
+  open `references/objects/<slug>.md` and build from it (skip re-research). Also
+  check `references/refs/INDEX.md` for a saved 2D reference to build against.
 - **If new:** follow `references/proportions.md` — find 5–10 sourced references,
   synthesize a HELD BELIEF, keep the numbers as comments in the scene script.
-- **Record RATIOS and ALIGNMENTS, not just absolute sizes** (for multi-part
-  objects): part-to-part ratios (e.g. crossguard ≈ 4× blade width; barrel ≈ 3×
-  receiver) and which parts must align on which axis (sights on the centreline;
-  barrel group coaxial). Verify at ship with `inspect.check_ratios` /
-  `inspect.check_alignment`. A part can be right alone but wrong vs its neighbour.
+- **Record the full SIZE / POSITION / ORIENTATION belief, not just absolute
+  sizes** (for multi-part objects), and MEASURE it off the 2D reference (Gate
+  1.55) — eyeballing yields "reads right but feels off". Capture, as numbers tied
+  to a primary dimension (length/beam):
+  - **RATIOS** (size): crossguard ≈ 4× blade width; barrel ≈ 0.075× hull length.
+  - **PLACEMENTS** (position): each part's station along the hull/axis as a
+    fraction (turret 1 ≈ 0.21 of length from the bow).
+  - **ALIGNMENTS** (symmetry): which parts share which centreline.
+  - **ANGLES** (orientation): barrel elevation, funnel/mast rake, turret facing.
+  Verify ALL FOUR at ship — they catch different errors (a part can be the right
+  size, symmetric, AND still mis-placed or mis-angled): `inspect.check_ratios`,
+  `inspect.check_placement`, `inspect.check_alignment`, `inspect.check_angles`.
 - Skip for abstract/blockout-only scenes (tactical massing, primitives).
 - **PASS:** a sourced held-belief (from the object file or fresh research) exists,
   or this gate is N/A, before any geometry is placed.
+
+### Gate 1.55 — Fetch a 2D reference (representational objects only)
+- Numbers alone still leave the silhouette/feature placement off. Get a VISUAL:
+  a **side orthographic / blueprint** is best (pins silhouette, overhangs, glass
+  DLO, feature x-positions); a clean **front/top ortho** and one **3/4 photo**
+  help too.
+- **Fetch + validate + store** with the tool (rejects HTML error pages by magic
+  bytes, writes provenance to the `refs` bucket):
+  ```
+  python scripts/fetch_reference.py --key "<obj>" \
+      --url SIDE=<direct-image-url> --url FRONT=<...> --note "<how used>"
+  ```
+  Find direct image URLs with WebSearch/WebFetch first (a DIRECT `.png/.jpg`,
+  not a gallery page). Re-use `references/refs/<slug>.*` if already fetched.
+- **VIEW each saved image** (Read tool) and confirm it is actually usable — an
+  ortho with no perspective distortion for measuring; a photo only for feel.
+  Read proportions/feature positions OFF the image to refine the held belief.
+- **PASS:** at least one usable 2D reference is fetched, viewed, and the build is
+  set up against it (or N/A for abstract scenes). A photo-only ref is acceptable
+  when no ortho exists — say so.
 
 ### Gate 1.6 — Research failure points (every build initiates this)
 - **Consult the baseline:** read `references/failures/INDEX.md` — the

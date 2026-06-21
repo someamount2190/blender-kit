@@ -110,6 +110,16 @@ def metal(name="Metal", color=(0.8, 0.8, 0.82, 1.0), roughness=0.25):
     return mat
 
 
+def car_paint(name="CarPaint", color=(0.5, 0.05, 0.05, 1.0), roughness=0.2, metallic=0.3):
+    """Automotive paint: a coloured base with metallic flake + a glossy CLEARCOAT
+    (Coat). Reads as car paint only with an ENVIRONMENT to reflect (Cycles +
+    softboxes), like any glossy surface."""
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, metallic=metallic, roughness=roughness,
+                          coat=1.0, coat_roughness=0.06)
+    return mat
+
+
 def plastic(name="Plastic", color=(0.1, 0.3, 0.8, 1.0), roughness=0.35):
     mat, bsdf = _new_principled(name)
     compat.principled_set(bsdf, base_color=color, metallic=0.0, roughness=roughness,

@@ -10,6 +10,7 @@ import bpy
 import mathutils
 
 from . import inspect as bk_inspect
+from . import plan as bk_plan
 
 
 def _is_finite_vec(v):
@@ -26,10 +27,22 @@ def _scene_bounds(objects):
     return lo, hi
 
 
-def check(scene=None, require_light=True, camera_cone_deg=70.0):
+def check(scene=None, require_light=True, camera_cone_deg=70.0, plan_path=None):
+    """Cheap pre-render gate. For a representational / multi-part / character /
+    organic build, PASS plan_path=_tmp/<slug>_plan.md — the DESIGN GATE then rides
+    here (preflight is already mandatory before every render) and ABORTS the
+    render while the BUILD PLAN is incomplete (SOP-07). Omit plan_path only for an
+    abstract/primitive blockout that legitimately needs no design phase."""
     scene = scene or bpy.context.scene
     errors = []
     warnings = []
+
+    # 0. DESIGN GATE — no geometry/render until the build plan is filled
+    if plan_path is not None:
+        g = bk_plan.design_gate(plan_path)
+        if not g["ok"]:
+            errors.append("DESIGN GATE: %s -> %s (SOP-07; do not render)"
+                          % (g["reason"], plan_path))
 
     meshes = [o for o in scene.objects if o.type == "MESH" and not o.hide_render]
     lights = [o for o in scene.objects if o.type == "LIGHT" and not o.hide_render]

@@ -25,11 +25,17 @@ import os
 import re
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-# object = a thing you build; material = a surface; pattern = a mathematical/
-# botanical RULE for placement; failure = a known FAILURE MODE (symptom, cause,
-# how to detect, how to fix) so the next build avoids it.
+# object    = a thing you build (dimensions/anatomy/build order)
+# material  = a surface (shader values + the lighting that made it read)
+# pattern   = a mathematical/botanical RULE for PLACEMENT (phyllotaxis, ratios,
+#             axis alignment) — the WHERE
+# technique = a reusable CONSTRUCTION METHOD (how to make geometry: side-profile
+#             extrusion, smooth-bevel hardsurface, recessed-window alloy) — the HOW
+# reference = a fetched 2D VISUAL reference for an object (blueprint/ortho/photo):
+#             source URL, which views, local image path(s), how it was used
+# failure   = a known FAILURE MODE (symptom, cause, how to detect, how to fix)
 KIND_DIR = {"object": "objects", "material": "materials", "pattern": "patterns",
-            "failure": "failures"}
+            "technique": "techniques", "reference": "refs", "failure": "failures"}
 
 
 def slugify(s):
@@ -40,7 +46,7 @@ def slugify(s):
 
 def record(kind, key, hook, title, body, verified_by, date=None):
     if kind not in KIND_DIR:
-        raise ValueError("kind must be 'object' or 'material'")
+        raise ValueError("kind must be one of: %s" % ", ".join(sorted(KIND_DIR)))
     date = date or datetime.date.today().isoformat()
     sub = KIND_DIR[kind]
     d = os.path.join(ROOT, "references", sub)
@@ -88,7 +94,8 @@ def _ensure_index(index, kind, line, slug):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--kind", required=True,
-                    choices=["object", "material", "pattern", "failure"])
+                    choices=["object", "material", "pattern", "technique",
+                             "reference", "failure"])
     ap.add_argument("--key", required=True)
     ap.add_argument("--hook", default="")
     ap.add_argument("--title", default="")

@@ -11,9 +11,17 @@ belief, build to it, then render + judge.
 1. **Find 5–10 references online.** Prefer concrete numbers: maker/spec sheets,
    Wikipedia infoboxes, standards, catalog dimensions. Don't work from one
    source or from memory of one.
+1b. **Fetch a 2D VISUAL reference too** (numbers ≠ silhouette). Pull a side
+   orthographic / blueprint (best), plus a front/top ortho and a 3/4 photo if
+   available, with `scripts/fetch_reference.py --key "<obj>" --url SIDE=<url> …`
+   (validates the download is really an image, stores to `references/refs/` +
+   the `refs` bucket). Then VIEW each with the Read tool and read silhouette,
+   overhangs, and feature x-positions OFF the image — this is what kills the
+   "edge & point placement slightly off" error that numbers alone leave. See
+   SOP-00 Gate 1.55.
 2. **Synthesize a HELD BELIEF** — a small table of the key dimensions/ratios
    (absolute units + ratios to a primary dimension). Note the spread; pick a
-   representative value, not an outlier.
+   representative value, not an outlier. Cross-check it against the 2D ref.
 3. **Record it to the object's OWN file** (see below), so the catalog doesn't
    bloat and the next build loads only what it needs.
 4. **Build to the held belief** with blendkit; keep the numbers in the scene

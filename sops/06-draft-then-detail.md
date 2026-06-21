@@ -19,11 +19,16 @@ locked — you'll just rework it. Lock the silhouette, THEN detail.
 - **PASS:** the draft reads as the object in silhouette; `failure_scan` CLEAN;
   proportions locked. Record the draft (object file) before detailing.
 
-### Decompose — list the parts, prioritise
-- Write the part list from the draft. Order by VISIBILITY / silhouette impact
-  (the muzzle device, sights, grip, magazine read before an internal pin).
-- Each part becomes its own detail pass. Don't detail everything — stop when the
-  read is good at the intended camera distance (diminishing returns).
+### Decompose — list the parts, prioritise (FEATURE PARTS FIRST)
+- The **feature parts** (plan §5 — the identity/function parts: the carrier's
+  aircraft + island, the tank's turret, the cathedral's spire) get the FIRST and
+  DEEPEST detail passes and REAL articulated geometry — not a blob bolted onto a
+  beautiful body. The body is support; do not let it eat the design budget.
+- Each feature part is placed by its **placement LOGIC** (the functional rule from
+  plan §5), then verified with `check_placement` / `check_clearance` (keep-out
+  zones) — never scattered by eye.
+- Then the remaining parts, ordered by VISIBILITY / silhouette impact. Don't detail
+  everything — stop when the read is good at the intended camera distance.
 
 ### Pass N — DETAIL one part (repeat per part)
 Treat the part like its own mini-build, running the SAME checks:
@@ -47,8 +52,11 @@ Treat the part like its own mini-build, running the SAME checks:
    `references/failures/trusting-the-scan-over-the-eye`.)
 4. **Check the part**: `failure_scan` (ONE connected component — no detached
    island; not below ground), `topology_report` (de-ngon: `clean=True` /
-   `build.cleanup`), `check_ratios` + `check_alignment` vs neighbours, and VIEW
-   the seam close-up.
+   `build.cleanup`), and the SIZE/POSITION/ORIENTATION trio vs neighbours —
+   `check_ratios` (size) + `check_placement` (station/position) +
+   `check_alignment` (symmetry) + `check_angles` (barrel elevation, funnel/mast
+   rake, facing) — then VIEW the seam close-up. Run all four: alignment can be
+   perfect while a part is mis-sized, mis-placed, or mis-angled.
 5. **Record** the part's detail learning (object file) once a render verified it.
 - **PASS (per part):** reads up close, stays connected (one component), clean
   topology, correct ratios + alignments, seam verified by eye, doesn't break the

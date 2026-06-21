@@ -1,0 +1,17 @@
+---
+key: aircraft carrier
+kind: object
+---
+# aircraft carrier — object learnings
+
+One file per object (keeps the catalog from bloating). Consult this
+BEFORE building 'aircraft carrier'; record new learnings only after a render/inspect
+verified them.
+
+## 2026-06-21 — proportions + construction + the design-gate build
+HELD BELIEF (Nimitz, Wikipedia): LOA 333m, flight-deck beam 77m, waterline hull beam 41m, draft 12m, angled deck 9deg, island STARBOARD ~58% aft. Scene L=20: deck half-beam 2.2 (deck-w/len 0.231), hull half-beam 1.23 (hull-b/len 0.123), DECK OVERHANGS HULL 1.87x (the defining feature — a deck NOT wider than the hull doesn't read as a carrier). CONSTRUCTION: lofted-hull-stations (fine bow/full mid/transom) -> hull TOP must rise to meet the flight-deck underside or the deck floats off as a detached island (failure_scan caught 113 floating until hull top z 1.20->1.30 met deck bottom 1.28); flight deck = a flat overhanging plate (beveled corners) + a separate 9deg parallelogram for the angled landing deck (check_angles verified 9deg); island = small box stack on the STARBOARD edge (check_placement y>0) — keep it a BLOCKY tower, not a tapering ziggurat (first try wedding-caked); deck markings = thin emissive white/yellow strips (axial + angled centrelines, bow catapult tracks); deck-edge elevators; ~16 low-poly jets (fuselage+delta wing+tail+canopy) SPOTTED along the edges = essential for the read (a bare deck doesn't say carrier); each jet sits ON the deck so it stays one component. 114 meshes, one component, ngons 0. PROCESS: first object built through SOP-07 design-first — scaffold plan -> fill WHAT/VISUAL/HOW/FAILURES/DECOMPOSE -> design_gate PASS -> build; the plan's carrier-specific checks (deck overhang ratio, island starboard, 9deg angle) verified the defining features and failure_scan caught the floating deck. The HOW research up front (deck overhangs hull; island starboard; jets needed) is exactly what the anime head lacked.
+- verified_by: _tmp/carrier/carrier_top.png (deck layout matches the aerial ref) + carrier_hero.png + carrier_island.png; all checks green, design_gate PASS
+
+## 2026-06-21 — v2 — feature parts designed first + placed by logic (F/A-18 + Nimitz island)
+v1 read as a carrier but the FEATURE PARTS were blobs (user feedback). v2 designed them first: AIRCRAFT = F/A-18 Hornet airframe built in a local frame (nose +X) then yawed/placed via a mathutils matrix: pointed nose cone + slab fuselage + swept wing plate + horizontal stabs + TWIN CANTED vertical tails (lrot roll +-22deg — the Hornet signature) + 2 side intakes + bubble canopy (~10 parts/jet). ISLAND = blocky fore-aft tower (longer X than Y): main block + navigation bridge with a dark WINDOW BAND + PriFly aft + flat SPS planar RADAR faces + 2 funnel uptakes + pole MAST + air-search radar + yardarm + antenna outriggers. PLACEMENT LOGIC, verified not eyeballed: jets SPOTTED clear of the angled LANDING AREA (inspect.check_clearance with a rotated keep-out rect = cx,cy,half_x,half_y,rot — it flagged a stern-port jet on the strip; moved it starboard), noses OUTBOARD; island on the STARBOARD edge ~58% aft (check_placement y>0). 115 meshes, one component, ngons 0; failure_scan floor_z=keel; design_gate PASS. Composition: the TOP-DOWN is the defining carrier view (shows the layout + spotting); a single tiny jet is hard to hero on a big deck — show the deck, not one jet.
+- verified_by: _tmp/carrier/carrier_hero.png + carrier_top.png + carrier_island.png; all checks incl. check_clearance green
