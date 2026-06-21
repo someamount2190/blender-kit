@@ -300,7 +300,9 @@ def ciede2000(lab1, lab2):
 
 #: thresholds & options (override per-call via the `config` arg)
 IDENTITY_CONFIG = {
-    "delta_e_threshold": 15.0,          # ΔE00 for "distinct at a glance" (>~10)
+    "delta_e_threshold": 15.0,          # ΔE00 fail line ("distinct at a glance", >~10)
+    "delta_e_warn": 22.0,               # below this = thin pass (could break on a
+                                        # darker/flatter lighting pass); above = comfortable
     "cvd_types": ["protanopia", "deuteranopia", "tritanopia"],
     "min_region_px": 25,                # below this a region is treated as absent
     # palette proxy (no albedo): recover the colour of pixels whose chroma is at
@@ -427,15 +429,34 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
             chroma[name] = round(ch, 1)
 
     threshold = cfg["delta_e_threshold"]
+    warn = cfg["delta_e_warn"]
     r_worst, r_per = _worstcase_separation(rendered_reps, names, cfg)
     p_worst, p_per = _worstcase_separation(palette_reps, names, cfg)
     as_rendered_sep = r_worst["delta_e"] >= threshold
     palette_sep = p_worst["delta_e"] >= threshold
 
+    # soft-warning band on the as-rendered worst-case (the number that flips if a
+    # later lighting pass dims/flattens the frame).
+    if r_worst["delta_e"] >= warn:
+        margin = "comfortable"
+    elif r_worst["delta_e"] >= threshold:
+        margin = "thin"
+    else:
+        margin = "fail"
+
     if as_rendered_sep:
         diagnosis = "separated"
-        reasoning = ("sides separable as rendered: worst-case ΔE00 %.1f (%s) >= %.0f"
-                     % (r_worst["delta_e"], r_worst["condition"], threshold))
+        if margin == "thin":
+            reasoning = ("sides separable as rendered but THIN MARGIN: worst-case "
+                         "ΔE00 %.1f (%s) is only %.1f above the %.0f fail line — a "
+                         "darker/flatter lighting pass could push it below and "
+                         "silently break side identity (comfortable >= %.0f)"
+                         % (r_worst["delta_e"], r_worst["condition"],
+                            r_worst["delta_e"] - threshold, threshold, warn))
+        else:
+            reasoning = ("sides separable as rendered with comfortable margin: "
+                         "worst-case ΔE00 %.1f (%s) >= %.0f"
+                         % (r_worst["delta_e"], r_worst["condition"], warn))
     elif palette_sep:
         diagnosis = "lighting_eats_identity"
         reasoning = ("PALETTE is distinct (ΔE00 %.1f) but the LIT render collapses "
@@ -459,6 +480,7 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
     return {
         "applicable": True,
         "separated": bool(as_rendered_sep),              # what the player sees
+        "margin": margin,                                # comfortable | thin | fail
         "score": round(r_worst["delta_e"], 2),           # as-rendered worst-case
         "worst_condition": r_worst["condition"],
         "worst_pair": list(r_worst["pair"]),
@@ -471,6 +493,7 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
         "side_chroma": chroma,
         "diagnosis": diagnosis,
         "threshold": threshold,
+        "warn_threshold": warn,
         "representative_srgb": {n: [round(float(c), 3) for c in rendered_reps[n]] for n in names},
         "reasoning": reasoning,
     }

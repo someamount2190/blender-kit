@@ -72,6 +72,22 @@ r0 = M.color_identity(img, None)
 check("color_identity no-op without masks", r0["applicable"] is False and "warning" in r0)
 
 
+# -- soft-warning margin band (comfortable / thin / fail) --------------------
+img, reg = halves((0.2, 0.35, 0.85), (0.9, 0.45, 0.12))    # ΔE00 ~55
+r = M.color_identity(img, reg)
+check("comfortable margin (well above warn)", r["margin"] == "comfortable"
+      and r["separated"], "score=%.1f" % r["score"])
+# same pair, but raise the warn line above its score -> THIN (still a pass)
+r = M.color_identity(img, reg, config={"delta_e_warn": 60.0})
+check("thin margin flagged (pass but close to edge)",
+      r["margin"] == "thin" and r["separated"] and "THIN MARGIN" in r["reasoning"],
+      "score=%.1f warn=60" % r["score"])
+print("   reasoning:", r["reasoning"])
+img, reg = halves((0.6, 0.6, 0.6), (0.6, 0.6, 0.6))        # ΔE00 0
+r = M.color_identity(img, reg)
+check("fail margin below threshold", r["margin"] == "fail" and not r["separated"])
+
+
 # -- palette vs as-rendered self-diagnosis (the mechanized caveat) -----------
 def washed(chromatic_a, chromatic_b, chroma_frac=0.12):
     """Both sides mostly washed near-grey-white, with a chromatic minority that a

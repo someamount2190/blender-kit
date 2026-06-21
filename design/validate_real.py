@@ -58,7 +58,7 @@ def run(tag, builder):
     albedo = R.render_albedo(sc, OUT, res=RES)          # true unlit palette pass
     r = M.color_identity(img, masks, albedo_img=albedo)
     print("REAL[%s]:" % tag, json.dumps({k: r[k] for k in (
-        "applicable", "separated", "as_rendered_delta_e", "palette_delta_e",
+        "applicable", "separated", "margin", "as_rendered_delta_e", "palette_delta_e",
         "palette_separated", "diagnosis", "side_chroma", "palette_source")}))
     print("   reasoning:", r["reasoning"])
     return r
