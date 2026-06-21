@@ -56,13 +56,47 @@ def plastic(name="Plastic", color=(0.1, 0.3, 0.8, 1.0), roughness=0.35):
     return mat
 
 
-def wood(name="Wood", color=(0.40, 0.24, 0.12, 1.0), roughness=0.55):
+def wood(name="Wood", color=(0.40, 0.24, 0.12, 1.0), roughness=0.55,
+         grain=False, grain_axis="Z", color2=None):
     """Matte non-metallic wood. Warm brown default (mid oak/walnut); pass `color`
-    for lighter (pine ~0.6,0.45,0.25) or darker (walnut ~0.22,0.13,0.08). A flat
-    base colour reads as wood in a blockout; add a noise/wave texture for grain."""
+    for lighter (pine ~0.6,0.45,0.25) or darker (walnut ~0.22,0.13,0.08).
+
+    grain=True builds a PROCEDURAL grain shader (stretched Wave texture ->
+    ColorRamp between `color` and a darker `color2`), so it reads as wood not flat
+    paint. `grain_axis` ('X'|'Y'|'Z') is the direction the streaks RUN — set it to
+    each part's long axis (vertical legs/posts -> 'Z'; a seat front-to-back ->
+    'Y'; a horizontal rail -> 'X'). Uses Generated coords so density is consistent
+    across parts of different sizes."""
     mat, bsdf = _new_principled(name)
-    compat.principled_set(bsdf, base_color=color, metallic=0.0, roughness=roughness,
-                          specular=0.35)
+    compat.principled_set(bsdf, metallic=0.0, roughness=roughness, specular=0.35)
+    base_sock = compat.principled_socket(bsdf, "base_color")
+    if not grain:
+        base_sock.default_value = color
+        return mat
+
+    if color2 is None:
+        color2 = tuple(c * 0.62 for c in color[:3]) + (1.0,)  # subtler grain line
+    nt = mat.node_tree
+    texco = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    # stretch HARD along grain_axis -> irregular noise reads as long wood streaks
+    # (a regular Wave looks like ribbing/corduroy; stretched Noise looks organic)
+    stretch = {"X": (0.5, 12.0, 12.0), "Y": (12.0, 0.5, 12.0), "Z": (12.0, 12.0, 0.5)}
+    mapping.inputs["Scale"].default_value = stretch.get(grain_axis, stretch["Z"])
+    nt.links.new(texco.outputs["Generated"], mapping.inputs["Vector"])
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    for k, v in (("Scale", 1.6), ("Detail", 6.0), ("Roughness", 0.65)):
+        if k in noise.inputs:
+            noise.inputs[k].default_value = v
+    nt.links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")                  # ColorRamp
+    cr = ramp.color_ramp
+    cr.elements[0].position = 0.38
+    cr.elements[0].color = color2
+    cr.elements[1].position = 0.62
+    cr.elements[1].color = color
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], base_sock)
     return mat
 
 
