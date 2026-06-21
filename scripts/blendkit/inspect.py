@@ -5,6 +5,8 @@ scene, then defers ALL geometric reasoning to the pure-python inspect_core so
 the logic stays testable without Blender.
 """
 
+import math
+
 import bpy
 import bmesh
 import mathutils
@@ -170,4 +172,91 @@ def format_topology(report):
     if not report["ok"]:
         lines.append("  -> clean with build.cleanup(obj) or build's clean=True "
                      "(only needed for subdiv/animation/export).")
+    return "\n".join(lines)
+
+
+# --- failure scan ---------------------------------------------------------
+
+def _aabb_near(a_min, a_max, b_min, b_max, gap):
+    """True if AABB A grown by `gap` intersects AABB B (touching counts)."""
+    for k in range(3):
+        if a_max[k] + gap < b_min[k] or b_max[k] + gap < a_min[k]:
+            return False
+    return True
+
+
+def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, isolate_gap=0.12,
+                 ignore=("Ground", "Floor"), print_it=True):
+    """Catch the placement FAILURE MODES that the design checks miss (esp. for
+    organic builds where scene_report's overlap/float noise gets ignored):
+
+      * below_ground  — a mesh dips below the floor (z < floor_z - below_tol).
+      * isolated      — a mesh whose AABB (grown by `isolate_gap`) touches NO
+                        other mesh: a piece floating disconnected from the model.
+      * degenerate    — zero-scale or non-finite transform.
+
+    Returns {below_ground, isolated, degenerate, ok}. This is the targeted scan
+    to run BEFORE shipping any build — it works even when you (rightly) skip the
+    full overlap report on a dense organic model. NOTE: `isolated` catches FULLY
+    detached pieces; a piece with a SMALL gap to its parent but other neighbours
+    nearby won't trip it (a known limit — see references/failures/)."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    objs = []
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.hide_render:
+            continue
+        if any(n in obj.name for n in ignore):
+            continue
+        mn, mx = world_aabb(obj)
+        objs.append({"name": obj.name, "min": mn, "max": mx, "obj": obj})
+
+    below = [o["name"] for o in objs if o["min"][2] < floor_z - below_tol]
+
+    isolated = []
+    for i, a in enumerate(objs):
+        near = False
+        for j, b in enumerate(objs):
+            if i == j:
+                continue
+            if _aabb_near(a["min"], a["max"], b["min"], b["max"], isolate_gap):
+                near = True
+                break
+        if not near:
+            isolated.append(a["name"])
+
+    degenerate = []
+    for o in objs:
+        sx, sy, sz = o["obj"].scale
+        if min(abs(sx), abs(sy), abs(sz)) < 1e-7:
+            degenerate.append(o["name"])
+        elif not all(math.isfinite(c) for c in o["obj"].location):
+            degenerate.append(o["name"])
+
+    report = {"below_ground": below, "isolated": isolated, "degenerate": degenerate,
+              "object_count": len(objs),
+              "ok": not (below or isolated or degenerate)}
+    if print_it:
+        print(format_failures(report))
+    return report
+
+
+def format_failures(report):
+    lines = ["=== FAILURE SCAN: %s (%d meshes) ===" % (
+        "CLEAN" if report["ok"] else "FAILURES", report["object_count"])]
+
+    def _grp(key, label, fix):
+        names = report[key]
+        if names:
+            shown = ", ".join(names[:8]) + (" …(+%d)" % (len(names) - 8) if len(names) > 8 else "")
+            lines.append("  %-12s %d: %s" % (label, len(names), shown))
+            lines.append("               -> %s" % fix)
+    _grp("below_ground", "BELOW-GROUND", "raise/shorten these so geometry stays above floor_z")
+    _grp("isolated", "FLOATING", "reconnect to the model (attach to parent surface, not a phantom point)")
+    _grp("degenerate", "DEGENERATE", "fix zero-scale / non-finite transform")
+    if report["ok"]:
+        lines.append("  no below-ground, floating, or degenerate objects")
     return "\n".join(lines)
