@@ -65,6 +65,7 @@ you actually viewed. If you cannot view the render, STOP and say so.
 | A render/script failed | `sops/03-debug-failure.md` |
 | Verify Blender / first run / install elsewhere | `sops/04-env-verify.md` |
 | Tactical-level design pass (layout/cover/lighting reads) | `sops/05-tactical-design.md` |
+| Anything beyond a simple prop (build draft → detail each part) | `sops/06-draft-then-detail.md` |
 
 ## The toolkit (`scripts/blendkit/`, import after adding `scripts/` to sys.path)
 - `compat`     version detect + Principled socket shim + engine ids + Cycles enable.
