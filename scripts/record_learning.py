@@ -25,7 +25,9 @@ import os
 import re
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-KIND_DIR = {"object": "objects", "material": "materials"}
+# object = a thing you build; material = a surface; pattern = a mathematical/
+# botanical RULE for placement/growth (phyllotaxis, branching, tiling, ...).
+KIND_DIR = {"object": "objects", "material": "materials", "pattern": "patterns"}
 
 
 def slugify(s):
@@ -83,7 +85,7 @@ def _ensure_index(index, kind, line, slug):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--kind", required=True, choices=["object", "material"])
+    ap.add_argument("--kind", required=True, choices=["object", "material", "pattern"])
     ap.add_argument("--key", required=True)
     ap.add_argument("--hook", default="")
     ap.add_argument("--title", default="")
