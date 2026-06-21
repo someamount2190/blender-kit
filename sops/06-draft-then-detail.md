@@ -27,19 +27,32 @@ locked — you'll just rework it. Lock the silhouette, THEN detail.
 
 ### Pass N — DETAIL one part (repeat per part)
 Treat the part like its own mini-build, running the SAME checks:
-1. **Research** the part's real form (reference / the object's catalog entry).
+1. **Research** the part's real form AND its RELATIONSHIPS to other parts:
+   - **Ratios** — size it RELATIVE to neighbours, not just absolutely (a part can
+     be right alone but wrong next to another). Record ratios like "crossguard ≈
+     4× blade width", "barrel ≈ 3× receiver". Counter-check with
+     `inspect.check_ratios`.
+   - **Alignments** — which axes this part must line up on vs other parts (sights
+     share the centreline Y; the barrel group is coaxial; a mag is centred under
+     the receiver). Record them; verify with `inspect.check_alignment`.
 2. **Rebuild** that part with detail geometry (bmesh / extra primitives),
-   REPLACING its draft primitive. Keep it CONNECTED to its neighbours (it must
-   still touch/overlap — `failure_scan` floating rule) and on its axis if the
-   sub-assembly is symmetric (`axis_alignment`).
-3. **Render a CLOSE-UP** framed on that part (not just the whole) AND re-render
-   the whole so the part still fits the body.
-4. **Check the part**: `failure_scan` (still connected, not below ground),
-   `topology_report` (de-ngon new geometry: `clean=True` / `build.cleanup`),
-   VIEW the close-up and judge.
+   REPLACING its draft primitive. Keep it CONNECTED to its neighbours and on its
+   axis if the sub-assembly is symmetric.
+3. **Render a TIGHT CLOSE-UP FRAMED ON THE SEAM** — the actual joint/connection
+   to its neighbour (muzzle, sight base, where two parts meet), NOT a wide/hero
+   shot. AND re-render the whole. **RULE: look at the SEAMS, not the silhouette.**
+   A green `failure_scan` is "no detected failure", NOT "correct" — the checks
+   have blind spots (AABB connectivity); the eye on the close-up is the backstop.
+   (This is how a detached suppressor + a sight void once shipped — see
+   `references/failures/trusting-the-scan-over-the-eye`.)
+4. **Check the part**: `failure_scan` (ONE connected component — no detached
+   island; not below ground), `topology_report` (de-ngon: `clean=True` /
+   `build.cleanup`), `check_ratios` + `check_alignment` vs neighbours, and VIEW
+   the seam close-up.
 5. **Record** the part's detail learning (object file) once a render verified it.
-- **PASS (per part):** the detailed part reads up close, stays connected, clean
-  topology, doesn't break the whole-body render. Then move to the next part.
+- **PASS (per part):** reads up close, stays connected (one component), clean
+  topology, correct ratios + alignments, seam verified by eye, doesn't break the
+  whole. Then the next part.
 
 ### Integrate + final
 - After the priority parts are detailed, render the whole body again (hero +

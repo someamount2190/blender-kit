@@ -353,6 +353,116 @@ def axis_alignment(scene=None, long_axis="Y", tol=0.006, ignore=("Ground", "Floo
     return report
 
 
+_AX = {"x": 0, "y": 1, "z": 2}
+
+
+def _part_aabb(scene, name):
+    for obj in scene.objects:
+        if obj.name == name and obj.type == "MESH":
+            return world_aabb(obj)
+    return None
+
+
+def check_ratios(scene=None, specs=None, tol=0.18, print_it=True):
+    """Counter-check a part's SIZE against OTHER parts (a part can be right on its
+    own but wrong relative to its neighbour). Each spec is
+    (label, partA, dimA, partB, dimB, expected_ratio) where dim in 'x'/'y'/'z' is
+    that part's bbox extent on that axis. Flags any |ratio/expected - 1| > tol.
+
+    e.g. ('crossguard:blade', 'Guard','x', 'Blade','x', 4.0) — the crossguard
+    should be ~4x the blade width."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    results, bad = [], []
+    for sp in (specs or []):
+        label, a, ad, b, bd, exp = sp
+        ba, bb = _part_aabb(scene, a), _part_aabb(scene, b)
+        if ba is None or bb is None:
+            results.append({"label": label, "status": "MISSING PART"})
+            bad.append(label)
+            continue
+        exa = ba[1][_AX[ad]] - ba[0][_AX[ad]]
+        exb = bb[1][_AX[bd]] - bb[0][_AX[bd]]
+        ratio = exa / exb if exb else 0.0
+        off = abs(ratio - exp) / exp if exp else 1.0
+        ok = off <= tol
+        results.append({"label": label, "ratio": round(ratio, 3), "expected": exp,
+                        "ok": ok})
+        if not ok:
+            bad.append(label)
+    report = {"ratios": results, "off": bad, "ok": not bad, "tol": tol}
+    if print_it:
+        print(format_ratios(report))
+    return report
+
+
+def format_ratios(report):
+    lines = ["=== RATIO CHECK: %s (tol %.0f%%) ===" % (
+        "OK" if report["ok"] else "OFF", report["tol"] * 100)]
+    for r in report["ratios"]:
+        if "status" in r:
+            lines.append("  %-22s %s" % (r["label"], r["status"]))
+        else:
+            lines.append("  %-22s ratio=%.2f expected=%.2f%s" % (
+                r["label"], r["ratio"], r["expected"], "" if r["ok"] else "  <-OFF"))
+    return "\n".join(lines)
+
+
+def check_alignment(scene=None, specs=None, tol=0.004, print_it=True):
+    """Check a part is ALIGNED with another on a given axis (x/y/z). Each spec is
+    (partA, partB, axis, mode) where mode in 'center'/'min'/'max' picks the bbox
+    centre or an edge. Flags |A - B| > tol on that axis.
+
+    e.g. ('FrontSight','RearSight','y','center') — sights share the centreline;
+    ('Magazine','Receiver','x','center') — mag centred under the receiver."""
+    scene = scene or bpy.context.scene
+    try:
+        bpy.context.view_layer.update()
+    except Exception:
+        pass
+    results, bad = [], []
+    for sp in (specs or []):
+        a, b, axis, mode = sp
+        ba, bb = _part_aabb(scene, a), _part_aabb(scene, b)
+        if ba is None or bb is None:
+            results.append({"pair": "%s~%s" % (a, b), "status": "MISSING PART"})
+            bad.append("%s~%s" % (a, b))
+            continue
+        k = _AX[axis]
+
+        def _pos(box):
+            if mode == "min":
+                return box[0][k]
+            if mode == "max":
+                return box[1][k]
+            return (box[0][k] + box[1][k]) / 2.0
+        diff = abs(_pos(ba) - _pos(bb))
+        ok = diff <= tol
+        results.append({"pair": "%s~%s" % (a, b), "axis": axis, "mode": mode,
+                        "diff": round(diff, 4), "ok": ok})
+        if not ok:
+            bad.append("%s~%s(%s)" % (a, b, axis))
+    report = {"alignments": results, "off": bad, "ok": not bad, "tol": tol}
+    if print_it:
+        print(format_align_pairs(report))
+    return report
+
+
+def format_align_pairs(report):
+    lines = ["=== ALIGNMENT CHECK: %s (tol %.3f) ===" % (
+        "OK" if report["ok"] else "MISALIGNED", report["tol"])]
+    for r in report["alignments"]:
+        if "status" in r:
+            lines.append("  %-26s %s" % (r["pair"], r["status"]))
+        else:
+            lines.append("  %-26s %s-%s diff=%.4f%s" % (
+                r["pair"], r["axis"], r["mode"], r["diff"], "" if r["ok"] else "  <-MISALIGNED"))
+    return "\n".join(lines)
+
+
 def format_alignment(report):
     if not report.get("applicable", True):
         return "=== AXIS ALIGNMENT: n/a (need >=2 parts) ==="

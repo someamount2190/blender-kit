@@ -18,6 +18,11 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
   open `references/objects/<slug>.md` and build from it (skip re-research).
 - **If new:** follow `references/proportions.md` — find 5–10 sourced references,
   synthesize a HELD BELIEF, keep the numbers as comments in the scene script.
+- **Record RATIOS and ALIGNMENTS, not just absolute sizes** (for multi-part
+  objects): part-to-part ratios (e.g. crossguard ≈ 4× blade width; barrel ≈ 3×
+  receiver) and which parts must align on which axis (sights on the centreline;
+  barrel group coaxial). Verify at ship with `inspect.check_ratios` /
+  `inspect.check_alignment`. A part can be right alone but wrong vs its neighbour.
 - Skip for abstract/blockout-only scenes (tactical massing, primitives).
 - **PASS:** a sourced held-belief (from the object file or fresh research) exists,
   or this gate is N/A, before any geometry is placed.
