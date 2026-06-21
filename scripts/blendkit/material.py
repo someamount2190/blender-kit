@@ -56,6 +56,16 @@ def plastic(name="Plastic", color=(0.1, 0.3, 0.8, 1.0), roughness=0.35):
     return mat
 
 
+def wood(name="Wood", color=(0.40, 0.24, 0.12, 1.0), roughness=0.55):
+    """Matte non-metallic wood. Warm brown default (mid oak/walnut); pass `color`
+    for lighter (pine ~0.6,0.45,0.25) or darker (walnut ~0.22,0.13,0.08). A flat
+    base colour reads as wood in a blockout; add a noise/wave texture for grain."""
+    mat, bsdf = _new_principled(name)
+    compat.principled_set(bsdf, base_color=color, metallic=0.0, roughness=roughness,
+                          specular=0.35)
+    return mat
+
+
 def emissive(name="Emissive", color=(1.0, 0.8, 0.4, 1.0), strength=5.0):
     """Self-illuminating material (also lights the scene a little)."""
     mat, bsdf = _new_principled(name)
