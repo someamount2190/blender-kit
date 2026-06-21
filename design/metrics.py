@@ -303,49 +303,63 @@ IDENTITY_CONFIG = {
     "delta_e_threshold": 15.0,          # ΔE00 for "distinct at a glance" (>~10)
     "cvd_types": ["protanopia", "deuteranopia", "tritanopia"],
     "min_region_px": 25,                # below this a region is treated as absent
+    # palette proxy (no albedo): recover the colour of pixels whose chroma is at
+    # least `chroma_recover_frac` of the region's peak (robust to how SMALL the
+    # surviving-chroma minority is — a fixed percentile fails on tiny minorities).
+    "chroma_peak_percentile": 98,
+    "chroma_recover_frac": 0.5,
 }
 
 
-def _region_repr_srgb(img, mask):
+def _srgb_to_lab_pixels(px):
+    """Vectorised sRGB->CIELAB for an (N,3) pixel array."""
+    _init_colour()
+    lin = _srgb_to_linear(px.astype(np.float64))
+    xyz = (lin @ _RGB2XYZ.T) / _D65
+    d = 6.0 / 29.0
+    f = np.where(xyz > d ** 3, np.cbrt(xyz), xyz / (3 * d * d) + 4.0 / 29.0)
+    L = 116 * f[:, 1] - 16
+    a = 500 * (f[:, 0] - f[:, 1])
+    b = 200 * (f[:, 1] - f[:, 2])
+    return np.stack([L, a, b], axis=1)
+
+
+def _region_repr_median(img, mask):
     px = img[np.asarray(mask, dtype=bool)]
     if px.size == 0:
         return None
     return np.median(px.astype(np.float64), axis=0)
 
 
-def color_identity(img, regions=None, config=None):
-    """Metric A. Are the side regions visually distinct by COLOUR, including for
-    colourblind players?
+def _region_repr_chroma(img, mask, cfg):
+    """Chroma-robust representative: median of the pixels whose chroma is at least
+    `chroma_recover_frac` of the region's peak chroma. Recovers the underlying
+    palette colour even when flat lighting desaturated the median toward grey,
+    and (unlike a fixed percentile) works no matter how small the surviving-chroma
+    minority is. For a truly grey region the threshold is ~0, so it returns grey
+    (correctly diagnosed as a palette failure). Returns (repr_srgb, chroma)."""
+    px = img[np.asarray(mask, dtype=bool)].astype(np.float64)
+    if px.shape[0] == 0:
+        return None, 0.0
+    lab = _srgb_to_lab_pixels(px)
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    peak = float(np.percentile(chroma, cfg["chroma_peak_percentile"]))
+    thr = peak * cfg["chroma_recover_frac"]
+    sel = px[chroma >= thr]
+    if sel.shape[0] == 0:
+        sel = px
+    rep = np.median(sel, axis=0)
+    lab_rep = _srgb_to_lab_under(rep)
+    return rep, float(math.hypot(lab_rep[1], lab_rep[2]))
 
-    `regions` = {side_name: HxW bool mask}. REQUIRED — the suite has no side info
-    by default, so with <2 masks this returns {"applicable": False, warning:...}
-    rather than guessing. Build masks with design/regions.render_id_masks().
 
-    Computes a representative colour per side (median), then the pairwise
-    CIEDE2000 separation under NORMAL vision and protan/deutan/tritan
-    simulations, and reports the WORST case + which condition caused it.
-    """
-    cfg = dict(IDENTITY_CONFIG)
-    if config:
-        cfg.update(config)
-    names = list(regions) if regions else []
-    if len(names) < 2:
-        return {"applicable": False,
-                "warning": "color_identity needs >=2 side region masks; the suite "
-                           "carries no side info by default. Pass regions={name: HxW "
-                           "bool mask} (see design/regions.render_id_masks()).",
-                "reasoning": "skipped — no side masks provided"}
+def _chroma_of(srgb):
+    lab = _srgb_to_lab_under(srgb)
+    return float(math.hypot(lab[1], lab[2]))
 
-    reps = {}
-    for name in names:
-        m = np.asarray(regions[name], dtype=bool)
-        if int(m.sum()) < cfg["min_region_px"]:
-            return {"applicable": False,
-                    "warning": "region %r has too few pixels (%d < %d)" % (
-                        name, int(m.sum()), cfg["min_region_px"]),
-                    "reasoning": "skipped — empty/too-small region mask"}
-        reps[name] = _region_repr_srgb(img, m)
 
+def _worstcase_separation(reps, names, cfg):
+    """Min pairwise CIEDE2000 across normal + each CVD sim; return worst case."""
     conditions = ["normal"] + list(cfg["cvd_types"])
     pairs = [(names[i], names[j]) for i in range(len(names)) for j in range(i + 1, len(names))]
     per_condition = {}
@@ -361,33 +375,103 @@ def color_identity(img, regions=None, config=None):
         per_condition[cond] = round(cmin["delta_e"], 2)
         if cmin["delta_e"] < worst["delta_e"]:
             worst = {"delta_e": cmin["delta_e"], "condition": cond, "pair": cmin["pair"]}
+    return worst, per_condition
+
+
+def color_identity(img, regions=None, albedo_img=None, config=None):
+    """Metric A. Are the side regions visually distinct by COLOUR, including for
+    colourblind players?
+
+    Reports TWO separations so a low score self-diagnoses instead of punting to
+    the eye (per review):
+      * as_rendered: worst-case ΔE00 from the median of the LIT frame (what the
+        player actually sees).
+      * palette: worst-case ΔE00 from a lighting-robust representative — the
+        median of `albedo_img` if supplied (true unlit base colour, via
+        regions.render_albedo), else a high-chroma percentile of the lit frame.
+    Diagnosis from the gap:
+      both low            -> real palette failure (sides share a colour)
+      palette high, lit low -> lighting is eating side identity (a lighting/
+                               exposure fix, different owner than the palette)
+
+    `regions` = {side_name: HxW bool mask}; REQUIRED (>=2). With fewer, returns
+    {"applicable": False, warning:...} rather than guessing.
+    """
+    cfg = dict(IDENTITY_CONFIG)
+    if config:
+        cfg.update(config)
+    names = list(regions) if regions else []
+    if len(names) < 2:
+        return {"applicable": False,
+                "warning": "color_identity needs >=2 side region masks; the suite "
+                           "carries no side info by default. Pass regions={name: HxW "
+                           "bool mask} (see design/regions.render_region_masks()).",
+                "reasoning": "skipped — no side masks provided"}
+
+    rendered_reps, palette_reps, chroma = {}, {}, {}
+    palette_source = "albedo" if albedo_img is not None else "chroma_percentile"
+    for name in names:
+        m = np.asarray(regions[name], dtype=bool)
+        if int(m.sum()) < cfg["min_region_px"]:
+            return {"applicable": False,
+                    "warning": "region %r has too few pixels (%d < %d)" % (
+                        name, int(m.sum()), cfg["min_region_px"]),
+                    "reasoning": "skipped — empty/too-small region mask"}
+        rendered_reps[name] = _region_repr_median(img, m)
+        if albedo_img is not None:
+            palette_reps[name] = _region_repr_median(albedo_img, m)
+            chroma[name] = round(_chroma_of(palette_reps[name]), 1)
+        else:
+            rep, ch = _region_repr_chroma(img, m, cfg)
+            palette_reps[name] = rep
+            chroma[name] = round(ch, 1)
 
     threshold = cfg["delta_e_threshold"]
-    separated = worst["delta_e"] >= threshold
-    normal_de = per_condition["normal"]
-    if separated:
-        reasoning = ("sides separable at a glance: worst-case ΔE00 %.1f (%s) >= "
-                     "threshold %.0f; normal-vision ΔE00 %.1f" % (
-                         worst["delta_e"], worst["condition"], threshold, normal_de))
-    elif worst["condition"] == "normal":
-        reasoning = ("sides too similar even in normal vision: %s ΔE00 %.1f < %.0f "
-                     "— they read as the same colour" % (
-                         worst["pair"], normal_de, threshold))
+    r_worst, r_per = _worstcase_separation(rendered_reps, names, cfg)
+    p_worst, p_per = _worstcase_separation(palette_reps, names, cfg)
+    as_rendered_sep = r_worst["delta_e"] >= threshold
+    palette_sep = p_worst["delta_e"] >= threshold
+
+    if as_rendered_sep:
+        diagnosis = "separated"
+        reasoning = ("sides separable as rendered: worst-case ΔE00 %.1f (%s) >= %.0f"
+                     % (r_worst["delta_e"], r_worst["condition"], threshold))
+    elif palette_sep:
+        diagnosis = "lighting_eats_identity"
+        reasoning = ("PALETTE is distinct (ΔE00 %.1f) but the LIT render collapses "
+                     "it (ΔE00 %.1f < %.0f) — lighting/exposure is eating side "
+                     "identity; fix the lighting, not the palette (source=%s, "
+                     "side chroma %s)" % (p_worst["delta_e"], r_worst["delta_e"],
+                                          threshold, palette_source, chroma))
+    elif r_worst["condition"] != "normal":
+        diagnosis = "palette_failure_cvd"
+        reasoning = ("palette too similar AND collapses under %s (as-rendered ΔE00 "
+                     "%.1f, palette ΔE00 %.1f < %.0f) — a real colour-identity "
+                     "failure, worst for that CVD type"
+                     % (r_worst["condition"], r_worst["delta_e"],
+                        p_worst["delta_e"], threshold))
     else:
-        reasoning = ("sides separable in normal vision (ΔE00 %.1f) but COLLAPSE "
-                     "under %s (ΔE00 %.1f < %.0f) — %s become indistinguishable for "
-                     "that CVD type" % (normal_de, worst["condition"],
-                                        worst["delta_e"], threshold, worst["pair"]))
+        diagnosis = "palette_failure"
+        reasoning = ("sides share a colour even in the palette (palette ΔE00 %.1f, "
+                     "as-rendered ΔE00 %.1f < %.0f) — fix the palette (side chroma "
+                     "%s)" % (p_worst["delta_e"], r_worst["delta_e"], threshold, chroma))
+
     return {
         "applicable": True,
-        "separated": bool(separated),
-        "score": round(worst["delta_e"], 2),            # worst-case ΔE00 = headline
-        "worst_condition": worst["condition"],
-        "worst_pair": list(worst["pair"]),
-        "per_condition_delta_e": per_condition,
-        "normal_delta_e": normal_de,
+        "separated": bool(as_rendered_sep),              # what the player sees
+        "score": round(r_worst["delta_e"], 2),           # as-rendered worst-case
+        "worst_condition": r_worst["condition"],
+        "worst_pair": list(r_worst["pair"]),
+        "per_condition_delta_e": r_per,
+        "normal_delta_e": r_per["normal"],
+        "as_rendered_delta_e": round(r_worst["delta_e"], 2),
+        "palette_delta_e": round(p_worst["delta_e"], 2),
+        "palette_separated": bool(palette_sep),
+        "palette_source": palette_source,
+        "side_chroma": chroma,
+        "diagnosis": diagnosis,
         "threshold": threshold,
-        "representative_srgb": {n: [round(float(c), 3) for c in reps[n]] for n in names},
+        "representative_srgb": {n: [round(float(c), 3) for c in rendered_reps[n]] for n in names},
         "reasoning": reasoning,
     }
 
@@ -399,7 +483,8 @@ def color_identity(img, regions=None, config=None):
 INTENT_CONFIG = {
     "bins": 8,
     "void_max_entropy": 1.0,    # tagged void regions are EXPECTED <= this (bits)
-    "default_weight": 1.0,
+    "area_weighted": True,      # default non-void weight = region pixel count
+    "default_weight": 1.0,      # used only when area_weighted is False
     "void_weight": 0.0,         # weight a satisfied void contributes to aggregate
     "void_tags": ["intentional_void", "dramatic_dark"],
 }
@@ -450,10 +535,18 @@ def value_entropy_intent(img, regions=None, tags=None, weights=None, config=None
     num = den = 0.0
     for name, mask in regions.items():
         m = np.asarray(mask, dtype=bool)
+        px = int(m.sum())
         ent = _region_entropy(lum[m], cfg["bins"])
         tag = tags.get(name)
-        w = float(weights.get(name, cfg["default_weight"]))
-        rec = {"entropy": round(ent, 4), "tag": tag, "px": int(m.sum())}
+        # default weight is AREA-proportional (pixel count) so a tiny busy region
+        # can't swing the aggregate; an explicit weights[name] overrides.
+        if name in weights:
+            w = float(weights[name])
+        elif cfg["area_weighted"]:
+            w = float(px)
+        else:
+            w = float(cfg["default_weight"])
+        rec = {"entropy": round(ent, 4), "tag": tag, "px": px, "weight": round(w, 1)}
         if tag in cfg["void_tags"]:
             if ent <= cfg["void_max_entropy"]:
                 rec["verdict"] = ("void-as-intended: low entropy expected (<= %.2f) "

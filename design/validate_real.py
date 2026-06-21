@@ -55,10 +55,11 @@ def run(tag, builder):
     bpy.ops.render.render(write_still=True)
     img = M.load_png(beauty)
     masks = R.render_region_masks(sc, SIDES, OUT, res=RES)
-    r = M.color_identity(img, masks)
+    albedo = R.render_albedo(sc, OUT, res=RES)          # true unlit palette pass
+    r = M.color_identity(img, masks, albedo_img=albedo)
     print("REAL[%s]:" % tag, json.dumps({k: r[k] for k in (
-        "applicable", "separated", "score", "worst_condition", "normal_delta_e",
-        "representative_srgb")}))
+        "applicable", "separated", "as_rendered_delta_e", "palette_delta_e",
+        "palette_separated", "diagnosis", "side_chroma", "palette_source")}))
     print("   reasoning:", r["reasoning"])
     return r
 

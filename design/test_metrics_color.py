@@ -72,6 +72,47 @@ r0 = M.color_identity(img, None)
 check("color_identity no-op without masks", r0["applicable"] is False and "warning" in r0)
 
 
+# -- palette vs as-rendered self-diagnosis (the mechanized caveat) -----------
+def washed(chromatic_a, chromatic_b, chroma_frac=0.12):
+    """Both sides mostly washed near-grey-white, with a chromatic minority that a
+    chroma-robust representative can still recover (simulates flat lighting)."""
+    img = np.zeros((H, W, 3), dtype=np.float32)
+    wash = np.array([0.82, 0.82, 0.84], dtype=np.float32)
+    for half, col in (((0, W // 2), chromatic_a), ((W // 2, W), chromatic_b)):
+        block = np.tile(wash, (H, half[1] - half[0], 1))
+        ncol = int((half[1] - half[0]) * chroma_frac)
+        block[:, :ncol] = col            # chromatic minority
+        img[:, half[0]:half[1]] = block
+    mA = np.zeros((H, W), bool); mA[:, :W // 2] = True
+    mB = np.zeros((H, W), bool); mB[:, W // 2:] = True
+    return img, {"A": mA, "B": mB}
+
+# chromatic palette (blue/orange) hidden under wash -> "lighting eats identity"
+img, reg = washed((0.15, 0.30, 0.85), (0.9, 0.45, 0.10))
+r = M.color_identity(img, reg)
+check("lighting-eats-identity diagnosed (palette high, as-rendered low)",
+      r["diagnosis"] == "lighting_eats_identity"
+      and not r["separated"] and r["palette_separated"],
+      "as_rendered=%.1f palette=%.1f" % (r["as_rendered_delta_e"], r["palette_delta_e"]))
+print("   reasoning:", r["reasoning"])
+
+# genuinely grey palette under the same wash -> "palette failure", NOT lighting
+img, reg = washed((0.80, 0.80, 0.82), (0.80, 0.80, 0.82))
+r = M.color_identity(img, reg)
+check("grey palette diagnosed as palette_failure (not lighting)",
+      r["diagnosis"] == "palette_failure" and not r["palette_separated"],
+      "palette=%.1f" % r["palette_delta_e"])
+print("   reasoning:", r["reasoning"])
+
+# albedo image overrides the chroma proxy with ground-truth palette
+litimg, reg = washed((0.15, 0.30, 0.85), (0.9, 0.45, 0.10))
+albedo = np.zeros((H, W, 3), dtype=np.float32)
+albedo[:, :W // 2] = (0.15, 0.30, 0.85); albedo[:, W // 2:] = (0.9, 0.45, 0.10)
+r = M.color_identity(litimg, reg, albedo_img=albedo)
+check("albedo image used as palette source", r["palette_source"] == "albedo"
+      and r["palette_separated"] and r["diagnosis"] == "lighting_eats_identity")
+
+
 # ---------------------------------------------------------------- Metric B
 # dark tactical scene: small varied focal + big dark void
 def dark_void():
@@ -116,6 +157,18 @@ imgb, regb = dark_void()
 imgb[120:180, 120:180] = np.tile(np.linspace(0.1, 0.95, 8), (60, 8))[:60, :60, None]
 rv = M.value_entropy_intent(imgb, {"busy": np.ones((H, W), bool)}, tags={"busy": "intentional_void"})
 check("void tag VIOLATED is flagged when region is busy", "busy" in rv["flagged"])
+
+# area-proportional weighting: a tiny busy region must NOT swing the aggregate
+big = np.zeros((H, W), bool); big[:, :190] = True          # large, flat (low entropy)
+tiny = np.zeros((H, W), bool); tiny[:, 190:] = True        # tiny, busy (high entropy)
+imgw = np.full((H, W, 3), 0.4, dtype=np.float32)           # big region ~flat
+imgw[:, 190:] = np.tile(np.linspace(0.05, 0.95, 10), (H, 1))[:, :10, None]  # tiny busy
+area = M.value_entropy_intent(imgw, {"big": big, "tiny": tiny})              # area-weighted (default)
+uni = M.value_entropy_intent(imgw, {"big": big, "tiny": tiny},
+                             config={"area_weighted": False})                # uniform
+check("area-weighted aggregate dominated by the LARGE region",
+      area["weighted_entropy"] < uni["weighted_entropy"] - 0.3,
+      "area=%.2f uniform=%.2f" % (area["weighted_entropy"], uni["weighted_entropy"]))
 
 
 # ---------------------------------------------------------------- backward compat

@@ -23,30 +23,47 @@ rather than guessing.
 
 ---
 
-## Metric A — `color_identity(img, regions, config=None)`
+## Metric A — `color_identity(img, regions, albedo_img=None, config=None)`
 Are opposing sides visually distinct by COLOUR, including for colourblind players?
 
-- Representative colour per side = median of the masked pixels.
 - Perceptual distance = **CIEDE2000** (ΔE00), not raw RGB. (sRGB→linear→XYZ→CIELAB,
   D65; ΔE00 verified against Sharma's reference vector = 2.0425.)
 - Colourblind pass: simulate **protanopia / deuteranopia / tritanopia**
-  (Machado 2009, severity 1.0, applied in linear RGB), recompute ΔE00 under each.
-- Reports the **worst-case** ΔE00 across normal + 3 CVD types and **names the
-  worst condition**. `separated = worst_case >= delta_e_threshold`.
+  (Machado 2009, severity 1.0, applied in linear RGB), recompute ΔE00 under each;
+  report the **worst-case** ΔE00 and **name the worst condition**.
 
-Output keys: `applicable, separated, score` (worst-case ΔE00), `worst_condition,
-worst_pair, per_condition_delta_e, normal_delta_e, threshold,
-representative_srgb, reasoning`.
+**Two separations (self-diagnosing — the lit median can collapse toward grey under
+flat light, and that low score is ambiguous):**
+- `as_rendered_delta_e` — from the **median** of the lit frame = what the player sees.
+- `palette_delta_e` — from a **lighting-robust** representative: the median of
+  `albedo_img` if supplied (true unlit base colour, from `regions.render_albedo`),
+  else a **chroma-robust** representative (median of pixels whose chroma ≥
+  `chroma_recover_frac` of the region's peak — works even when the surviving-chroma
+  minority is tiny, unlike a fixed percentile).
+
+`diagnosis` (the gap names the fix owner):
+| diagnosis | meaning | owner |
+|-----------|---------|-------|
+| `separated` | distinct as rendered (>= threshold) | — |
+| `lighting_eats_identity` | palette distinct, lit render collapses it | lighting/exposure (NOT palette) |
+| `palette_failure` | sides share a colour even in albedo | palette |
+| `palette_failure_cvd` | palette collapses under a CVD type | palette (colourblind-unsafe) |
+
+Output keys: `applicable, separated` (as-rendered), `score, worst_condition,
+worst_pair, per_condition_delta_e, normal_delta_e, as_rendered_delta_e,
+palette_delta_e, palette_separated, palette_source` ("albedo"|"chroma_percentile"),
+`side_chroma, diagnosis, threshold, representative_srgb, reasoning`.
 
 Config `IDENTITY_CONFIG` (override via `config=`):
-- `delta_e_threshold` = **15.0** — "distinct at a glance" (chosen above the ~10
-  "noticeable" floor so a side pair must be clearly, not marginally, distinct).
-- `cvd_types` = `["protanopia","deuteranopia","tritanopia"]`.
-- `min_region_px` = 25 — smaller masks are treated as absent.
+- `delta_e_threshold` = **15.0** — "distinct at a glance" (above the ~10 noticeable
+  floor so a side pair must be clearly, not marginally, distinct).
+- `cvd_types`, `min_region_px`=25, `chroma_peak_percentile`=98, `chroma_recover_frac`=0.5.
 
-Note (verified): a **blue/orange** pair is colourblind-SAFE (worst-case ≈ normal),
-so the metric passes it; a **red/green** pair separates in normal vision (ΔE00 ~74)
-but **collapses under deuteranopia (ΔE00 ~6)** and is correctly failed.
+Verified: a **blue/orange** pair is colourblind-SAFE (worst-case ≈ normal) — passed.
+A **red/green** pair separates normally (ΔE00 ~74) but **collapses under deuteranopia
+(ΔE00 ~6)** — failed. On the real lit arena, blue/orange shows as-rendered 15.9 vs
+**palette 32.6** — separated, but the gap quantifies how much the lighting is eating
+side identity.
 
 ---
 
@@ -65,7 +82,10 @@ Output: `applicable, weighted_entropy, per_region (entropy/tag/px/verdict),
 exempted, flagged, reasoning`.
 
 Config `INTENT_CONFIG`: `bins`=8, `void_max_entropy`=1.0 (bits a tagged void may
-have), `default_weight`=1.0, `void_weight`=0.0 (a satisfied void's contribution),
+have), `area_weighted`=True (default non-void weight = region PIXEL COUNT, so a
+tiny busy region can't swing the aggregate; set False for uniform, or pass an
+explicit `weights={name: w}`), `default_weight`=1.0 (used only when not area
+weighted), `void_weight`=0.0 (a satisfied void's contribution),
 `void_tags`=`["intentional_void","dramatic_dark"]`.
 
 ---
@@ -88,6 +108,14 @@ relevance, "is the route fun") — no still-frame metric reaches those; no stubs
 - `value_entropy` (global) still penalizes dark scenes — that's why Metric B
   exists; the old metric is unchanged for compatibility.
 - `symmetry` is luminance-based → confounded by off-axis lighting (valid only on
-  flat/centered/top-down views). Metric A is likewise affected by how strongly the
-  scene lighting desaturates side colours (lit cover trends toward grey, lowering
-  ΔE00) — judge the `representative_srgb` + reasoning, not the bare number.
+  flat/centered/top-down views).
+- **Metric A representatives are GLOBAL per side (median / chroma-robust).** This
+  is an aggregate floor: a frame whose sides are separable overall can still be
+  locally confusable *where the two sides meet/interleave* (a mixed border, a
+  side-A prop sitting in side-B territory). The metric will pass it. For
+  local/adjacency checks you'd need per-cell or border-band masks — out of scope
+  here; treat the global score as a floor, not a guarantee.
+- Lighting desaturation no longer punts to the eye: the `palette_delta_e` vs
+  `as_rendered_delta_e` split + `diagnosis` name whether a low score is a palette
+  problem or a lighting problem. The albedo pass (`regions.render_albedo`) is
+  ground truth; the chroma-robust proxy gets most of the way with no extra render.
