@@ -177,29 +177,33 @@ def format_topology(report):
 
 # --- failure scan ---------------------------------------------------------
 
-def _aabb_near(a_min, a_max, b_min, b_max, gap):
-    """True if AABB A grown by `gap` intersects AABB B (touching counts)."""
+def _aabb_gap(a_min, a_max, b_min, b_max):
+    """Separation distance between two AABBs (0 if they touch/overlap)."""
+    g = 0.0
     for k in range(3):
-        if a_max[k] + gap < b_min[k] or b_max[k] + gap < a_min[k]:
-            return False
-    return True
+        d = max(b_min[k] - a_max[k], a_min[k] - b_max[k], 0.0)
+        g += d * d
+    return g ** 0.5
 
 
-def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, isolate_gap=0.12,
-                 ignore=("Ground", "Floor"), print_it=True):
-    """Catch the placement FAILURE MODES that the design checks miss (esp. for
-    organic builds where scene_report's overlap/float noise gets ignored):
+def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.02,
+                 require_connected=True, ignore=("Ground", "Floor"), print_it=True):
+    """Catch the placement FAILURE MODES the design checks miss — run BEFORE
+    shipping ANY model (it works even when you skip the noisy overlap report on a
+    dense organic build):
 
-      * below_ground  — a mesh dips below the floor (z < floor_z - below_tol).
-      * isolated      — a mesh whose AABB (grown by `isolate_gap`) touches NO
-                        other mesh: a piece floating disconnected from the model.
-      * degenerate    — zero-scale or non-finite transform.
+      * below_ground — a mesh dips below the floor (z < floor_z - below_tol).
+      * floating     — a part NOT connected to the model: its AABB is more than
+                       `connect_eps` (default 2 cm) from EVERY other part. STRICT
+                       — a gap means floating; "close" is NOT connected. Every
+                       part of a model must touch/overlap another (set
+                       require_connected=False for scenes of deliberately-separate
+                       props). LIMIT: AABB-based, so a part whose bounding box
+                       happens to overlap another's despite a real mesh gap can
+                       slip through — see references/failures/.
+      * degenerate   — zero-scale or non-finite transform.
 
-    Returns {below_ground, isolated, degenerate, ok}. This is the targeted scan
-    to run BEFORE shipping any build — it works even when you (rightly) skip the
-    full overlap report on a dense organic model. NOTE: `isolated` catches FULLY
-    detached pieces; a piece with a SMALL gap to its parent but other neighbours
-    nearby won't trip it (a known limit — see references/failures/)."""
+    Returns {below_ground, floating, degenerate, ok}."""
     scene = scene or bpy.context.scene
     try:
         bpy.context.view_layer.update()
@@ -216,17 +220,14 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, isolate_gap=0.12,
 
     below = [o["name"] for o in objs if o["min"][2] < floor_z - below_tol]
 
-    isolated = []
-    for i, a in enumerate(objs):
-        near = False
-        for j, b in enumerate(objs):
-            if i == j:
-                continue
-            if _aabb_near(a["min"], a["max"], b["min"], b["max"], isolate_gap):
-                near = True
-                break
-        if not near:
-            isolated.append(a["name"])
+    floating = []
+    if require_connected and len(objs) > 1:
+        for i, a in enumerate(objs):
+            connected = any(
+                _aabb_gap(a["min"], a["max"], b["min"], b["max"]) <= connect_eps
+                for j, b in enumerate(objs) if j != i)
+            if not connected:
+                floating.append(a["name"])
 
     degenerate = []
     for o in objs:
@@ -236,9 +237,9 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, isolate_gap=0.12,
         elif not all(math.isfinite(c) for c in o["obj"].location):
             degenerate.append(o["name"])
 
-    report = {"below_ground": below, "isolated": isolated, "degenerate": degenerate,
+    report = {"below_ground": below, "floating": floating, "degenerate": degenerate,
               "object_count": len(objs),
-              "ok": not (below or isolated or degenerate)}
+              "ok": not (below or floating or degenerate)}
     if print_it:
         print(format_failures(report))
     return report
@@ -255,7 +256,8 @@ def format_failures(report):
             lines.append("  %-12s %d: %s" % (label, len(names), shown))
             lines.append("               -> %s" % fix)
     _grp("below_ground", "BELOW-GROUND", "raise/shorten these so geometry stays above floor_z")
-    _grp("isolated", "FLOATING", "reconnect to the model (attach to parent surface, not a phantom point)")
+    _grp("floating", "FLOATING", "CONNECT to the model — a part must touch/overlap another, "
+         "not just be near (attach to the parent SURFACE, not a phantom point)")
     _grp("degenerate", "DEGENERATE", "fix zero-scale / non-finite transform")
     if report["ok"]:
         lines.append("  no below-ground, floating, or degenerate objects")

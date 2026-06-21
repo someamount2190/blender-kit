@@ -22,6 +22,17 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 - **PASS:** a sourced held-belief (from the object file or fresh research) exists,
   or this gate is N/A, before any geometry is placed.
 
+### Gate 1.6 — Research failure points (every build initiates this)
+- **Consult the baseline:** read `references/failures/INDEX.md` — the
+  community-sourced common-failure baseline (floating/disconnected geometry,
+  n-gons, non-manifold, flipped normals, doubles, wrong scale, intersecting,
+  detail-too-early, unapplied transforms) and any object-specific entries.
+- **Then search the community** for THIS object's known modeling pitfalls
+  ("common mistakes modeling a <X>"); add any new failure mode you find via
+  `record_learning.py --kind failure`.
+- **PASS:** you know the failure modes to avoid for this build (and the checks
+  that catch them) before placing geometry.
+
 ### Gate 2 — Blockout geometry (data API only)
 - Build with `blendkit.build` (`add_box/cylinder/plane/...`, `grid`, `array`).
 - Place objects in METERS, to the held-belief numbers when Gate 1.5 applies.
@@ -73,10 +84,22 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 - **PASS:** inspect report is clean (`ok: True`) AND the render visually holds
   on your own inspection. Only now proceed.
 
+### Gate 9.5 — Failure scan (SHIP GATE — run on EVERY build)
+- `inspect.failure_scan()` — catches the failures the overlap report misses,
+  even on dense/organic models where you skip `scene_report`:
+  **below_ground**, **floating** (a part not connected — STRICT: a gap fails
+  even if "close"; every part must touch/overlap another), **degenerate**.
+- Also confirm `inspect.topology_report()` (n-gons/doubles) if heading to
+  subdiv/anim/export.
+- **PASS:** `failure_scan` is CLEAN (`ok: True`). FLOATING/BELOW-GROUND are NOT
+  "judgment calls" — fix them (connect to the parent surface; cap/raise above
+  the floor; or scan-and-remove the strays). Never ship a build you have not
+  failure-scanned.
+
 ### Gate 10 — Report
 - State what you built, cite the contact sheet path you viewed, and paste the
-  final inspect summary. If anything is still imperfect, say so explicitly —
-  never claim "looks good" you did not verify by eye.
+  final inspect + failure-scan summary. If anything is still imperfect, say so
+  explicitly — never claim "looks good" you did not verify by eye.
 
 ### Gate 11 — Record learnings (only what the render/inspect VERIFIED)
 - Route per-key learnings (don't bloat one catalog, don't hand-edit the index):

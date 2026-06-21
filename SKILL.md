@@ -89,9 +89,18 @@ Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
     build learnings. Seeded: `sword`.
   - `references/materials/<slug>.md` (+ `INDEX.md`) — per-material/texture shader +
     lighting learnings. Seeded: `polished-steel`, `brass`.
+  - `references/patterns/<slug>.md` (+ `INDEX.md`) — mathematical/botanical
+    PLACEMENT rules (phyllotaxis/golden-angle, recursive branching). Build natural
+    repeated/branching forms with `blendkit.phyllotaxis`, not even spacing.
+  - `references/failures/<slug>.md` (+ `INDEX.md`) — known FAILURE MODES
+    (community-sourced baseline + per-object). **Every build initiates failure
+    research** (SOP-00 Gate 1.6): consult the baseline + search the community.
+    **Run `inspect.failure_scan()` before shipping ANY model** — catches
+    below-ground, floating (STRICT: a gap fails even if "close" — every part must
+    connect), and degenerate geometry.
   - **Consult the INDEX + the relevant entry BEFORE building/texturing**; after a
     pass VERIFIES, route the learning with
-    `python scripts/record_learning.py --kind object|material --key … --verified-by …`
+    `python scripts/record_learning.py --kind object|material|pattern|failure --key … --verified-by …`
     (creates the file + one index line, or appends a dated entry). Record only
     verified learnings — same anti-poison rule as `LEARNINGS.md`.
 - `references/rendering-metal.md` — GENERAL metal recipe (anisotropy, strip-softbox
