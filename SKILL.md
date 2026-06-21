@@ -81,6 +81,14 @@ you actually viewed. If you cannot view the render, STOP and say so.
 
 Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
 
+## References
+- `references/proportions.md` — research real-world dimensions before building a
+  recognizable object; held-beliefs library (incl. sword proportions + hilt anatomy).
+- `references/rendering-metal.md` — recipe for making metal/blades read (Metallic
+  1.0, roughness 0.1–0.3, anisotropy along the blade, a strip-softbox streak,
+  Cycles/raytracing); incl. the "dark floor needs a different recipe" caveat.
+- `references/bpy_gotchas.md` — seeded bpy failure catalog.
+
 ## Design judgment (grounded, render-verified)
 For tactical scenes, follow `sops/05-tactical-design.md`. It is backed by:
 - `DESIGN_PRINCIPLES.md` — 7 principles (P1–P7), each canon-cited and proven on a

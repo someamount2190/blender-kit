@@ -50,3 +50,24 @@ you actually sourced; flag a single-source guess as provisional.
 - gotchas: the *first* build was guessed-from-prior and was ~55% too wide, ~3×
   too thick, grip too long, guard too chunky, and had NO width taper — exactly
   the "slightly off scale + edge/point placement" failure this workflow prevents.
+
+#### Hilt anatomy & construction (for the sword above)
+- sources: Wikipedia *Hilt*; supremereplicas / redlabelabrasives / blkpn "parts
+  of a sword"; search aggregate.
+- PARTS (blade→back): **ricasso** (optional blunt section above guard) → **guard /
+  crossguard** (the two arms = **quillons**) → **ferrule** (collar at each grip
+  end) → **grip** → **pommel** (counterweight cap).
+- **Tang** = the blade's backbone running through the whole hilt. Full tang
+  (full length+width) vs partial/rat-tail. Attached by **peening** (flatten the
+  tang end over the pommel) or **threading** (screw the pommel on). Not visible in
+  a finished render, but it's why the parts stack in line and the pommel caps the end.
+- **Grip** = wood core, covered in leather/shagreen, **glued + wire-wrapped in a
+  helix**; sometimes risers. Blockout: a plain cylinder + 2 ferrules reads; add a
+  helical wire groove only for hero/close-up.
+- **Pommel** forms (Oakeshott A–Z): **wheel** (most common 13–15c), brazil-nut,
+  mushroom, disc, scent-stopper. Wheel = a flat disc, flat faces parallel to the
+  blade's flat faces (full circle in the top/blueprint view).
+- BUILD STACK that reads as a real hilt: guard slotted at the blade base, grip
+  abutting the guard back, a ferrule collar at each grip end (collars OVERLAP the
+  grip on purpose — inspect will flag it; that's correct, not a bug), pommel
+  capping the grip end. Rendering recipe in `references/rendering-metal.md`.
