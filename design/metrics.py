@@ -435,28 +435,27 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
     as_rendered_sep = r_worst["delta_e"] >= threshold
     palette_sep = p_worst["delta_e"] >= threshold
 
-    # soft-warning band on the as-rendered worst-case (the number that flips if a
-    # later lighting pass dims/flattens the frame).
-    if r_worst["delta_e"] >= warn:
-        margin = "comfortable"
-    elif r_worst["delta_e"] >= threshold:
-        margin = "thin"
-    else:
-        margin = "fail"
+    # Soft-warning bands. Each band measures VOLATILITY on the axis a downstream
+    # change can move, so each is banded on the number that change actually moves,
+    # and the thin-flag names that wind + its owner:
+    #   as-rendered worst-case -> moved by a LIGHTING pass   -> lighting artist
+    #   palette    worst-case -> moved by an ART/hue tweak  -> art direction
+    # Band the BINDING (worst-case-across-conditions) number for each, not the
+    # normal-vision one — a thin CVD margin can hide behind a fat normal one.
+    def _band(dE):
+        if dE >= warn:
+            return "comfortable"
+        if dE >= threshold:
+            return "thin"
+        return "fail"
+
+    margin = _band(r_worst["delta_e"])              # as-rendered
+    palette_margin = _band(p_worst["delta_e"])      # palette
 
     if as_rendered_sep:
         diagnosis = "separated"
-        if margin == "thin":
-            reasoning = ("sides separable as rendered but THIN MARGIN: worst-case "
-                         "ΔE00 %.1f (%s) is only %.1f above the %.0f fail line — a "
-                         "darker/flatter lighting pass could push it below and "
-                         "silently break side identity (comfortable >= %.0f)"
-                         % (r_worst["delta_e"], r_worst["condition"],
-                            r_worst["delta_e"] - threshold, threshold, warn))
-        else:
-            reasoning = ("sides separable as rendered with comfortable margin: "
-                         "worst-case ΔE00 %.1f (%s) >= %.0f"
-                         % (r_worst["delta_e"], r_worst["condition"], warn))
+        reasoning = ("sides separable as rendered: worst-case ΔE00 %.1f (%s) >= %.0f"
+                     % (r_worst["delta_e"], r_worst["condition"], threshold))
     elif palette_sep:
         diagnosis = "lighting_eats_identity"
         reasoning = ("PALETTE is distinct (ΔE00 %.1f) but the LIT render collapses "
@@ -477,10 +476,30 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
                      "as-rendered ΔE00 %.1f < %.0f) — fix the palette (side chroma "
                      "%s)" % (p_worst["delta_e"], r_worst["delta_e"], threshold, chroma))
 
+    # Thin-margin warnings — one per wind, naming the binding condition + owner.
+    warnings = []
+    if margin == "thin":
+        warnings.append(
+            "AS-RENDERED THIN (ΔE00 %.1f, binding %s; only %.1f over the %.0f fail "
+            "line): a darker/flatter LIGHTING pass could drop it below — lighting "
+            "artist, watch before grade lock"
+            % (r_worst["delta_e"], r_worst["condition"],
+               r_worst["delta_e"] - threshold, threshold))
+    if palette_margin == "thin":
+        warnings.append(
+            "PALETTE THIN (ΔE00 %.1f, binding %s; only %.1f over the %.0f fail "
+            "line): a base-colour/hue tweak could drop it below — art direction, "
+            "watch before art lock"
+            % (p_worst["delta_e"], p_worst["condition"],
+               p_worst["delta_e"] - threshold, threshold))
+    if warnings:
+        reasoning = reasoning + "  ||  " + "  ;  ".join(warnings)
+
     return {
         "applicable": True,
         "separated": bool(as_rendered_sep),              # what the player sees
-        "margin": margin,                                # comfortable | thin | fail
+        "margin": margin,                                # comfortable | thin | fail (as-rendered)
+        "palette_margin": palette_margin,                # comfortable | thin | fail (palette)
         "score": round(r_worst["delta_e"], 2),           # as-rendered worst-case
         "worst_condition": r_worst["condition"],
         "worst_pair": list(r_worst["pair"]),
@@ -489,6 +508,7 @@ def color_identity(img, regions=None, albedo_img=None, config=None):
         "as_rendered_delta_e": round(r_worst["delta_e"], 2),
         "palette_delta_e": round(p_worst["delta_e"], 2),
         "palette_separated": bool(palette_sep),
+        "palette_worst_condition": p_worst["condition"],
         "palette_source": palette_source,
         "side_chroma": chroma,
         "diagnosis": diagnosis,

@@ -65,6 +65,13 @@ check("red/green CVD collapse caught", caught,
       "normalΔE=%.1f worstΔE=%.1f (%s)" % (r["normal_delta_e"], r["score"], r["worst_condition"]))
 check("red/green WAS separable in normal vision", r["normal_delta_e"] >= 15,
       "normalΔE=%.1f" % r["normal_delta_e"])
+# honesty: the palette band must follow the BINDING (worst-case CVD) number, not
+# the comfortable normal one — else a thin CVD margin hides behind a fat normal.
+check("palette band uses the binding CVD condition, not normal",
+      r["palette_worst_condition"] in ("deuteranopia", "protanopia")
+      and r["palette_margin"] == "fail",
+      "palette binding=%s margin=%s (normal palette was fat)" % (
+          r["palette_worst_condition"], r["palette_margin"]))
 print("   reasoning:", r["reasoning"])
 
 # no-op-with-warning when no masks
@@ -72,20 +79,25 @@ r0 = M.color_identity(img, None)
 check("color_identity no-op without masks", r0["applicable"] is False and "warning" in r0)
 
 
-# -- soft-warning margin band (comfortable / thin / fail) --------------------
+# -- soft-warning margin bands (two winds: as-rendered + palette) ------------
 img, reg = halves((0.2, 0.35, 0.85), (0.9, 0.45, 0.12))    # ΔE00 ~55
 r = M.color_identity(img, reg)
-check("comfortable margin (well above warn)", r["margin"] == "comfortable"
+check("both margins comfortable (well above warn)",
+      r["margin"] == "comfortable" and r["palette_margin"] == "comfortable"
       and r["separated"], "score=%.1f" % r["score"])
-# same pair, but raise the warn line above its score -> THIN (still a pass)
+# raise the warn line above its score -> BOTH winds thin (still a pass)
 r = M.color_identity(img, reg, config={"delta_e_warn": 60.0})
-check("thin margin flagged (pass but close to edge)",
-      r["margin"] == "thin" and r["separated"] and "THIN MARGIN" in r["reasoning"],
-      "score=%.1f warn=60" % r["score"])
+check("as-rendered thin names the LIGHTING wind + owner",
+      r["margin"] == "thin" and r["separated"]
+      and "AS-RENDERED THIN" in r["reasoning"] and "lighting artist" in r["reasoning"])
+check("palette thin names the ART wind + owner",
+      r["palette_margin"] == "thin"
+      and "PALETTE THIN" in r["reasoning"] and "art direction" in r["reasoning"])
 print("   reasoning:", r["reasoning"])
 img, reg = halves((0.6, 0.6, 0.6), (0.6, 0.6, 0.6))        # ΔE00 0
 r = M.color_identity(img, reg)
-check("fail margin below threshold", r["margin"] == "fail" and not r["separated"])
+check("both margins fail below threshold",
+      r["margin"] == "fail" and r["palette_margin"] == "fail" and not r["separated"])
 
 
 # -- palette vs as-rendered self-diagnosis (the mechanized caveat) -----------

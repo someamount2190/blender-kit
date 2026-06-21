@@ -41,15 +41,22 @@ flat light, and that low score is ambiguous):**
   `chroma_recover_frac` of the region's peak — works even when the surviving-chroma
   minority is tiny, unlike a fixed percentile).
 
-**Soft-warning margin band** (`margin`, on the as-rendered worst-case — the number
-that flips if a later pass dims/flattens the lighting):
-- `comfortable` — ΔE00 >= `delta_e_warn` (22): room to absorb a darker grade/fog/mood pass.
-- `thin` — `delta_e_threshold` (15) <= ΔE00 < warn: PASSES, but flagged "separable
-  now but thin; a darker/flatter lighting pass could break this." (The real
-  blue/orange arena lands here at 15.9 — 0.9 above the fail line.)
-- `fail` — ΔE00 < threshold.
-`separated` stays a plain boolean (>= threshold) for backward compatibility; `margin`
-adds the early warning so you catch a fragile pass BEFORE a lighting tweak breaks it.
+**Soft-warning margin bands** (`comfortable >= delta_e_warn` (22) `> thin >=
+delta_e_threshold` (15) `> fail`). A band measures VOLATILITY, so it is applied to
+the number a downstream change actually MOVES, and the thin-flag names that wind +
+its owner. There are TWO winds:
+- **`margin`** — bands the **as-rendered** worst-case; moved by a LIGHTING pass
+  (darker grade / fog / mood). Thin → "lighting artist, watch before grade lock".
+  The real blue/orange arena lands here at 15.9 (0.9 over the fail line).
+- **`palette_margin`** — bands the **palette** worst-case; moved by an ART/hue
+  tweak ("warm up the orange"), which is upstream of lighting, a different owner
+  and clock. Thin → "art direction, watch before art lock".
+
+Both bands use the **binding (worst-case-across-conditions) ΔE00, not the
+normal-vision one** — a thin CVD margin must not hide behind a fat normal one. The
+thin-flag names the binding condition (e.g. a red/green palette bands its
+deuteranopia number, not its comfortable normal separation). `separated` stays a
+plain boolean (>= threshold) for backward compatibility.
 
 `diagnosis` (the gap names the fix owner):
 | diagnosis | meaning | owner |
@@ -59,11 +66,11 @@ adds the early warning so you catch a fragile pass BEFORE a lighting tweak break
 | `palette_failure` | sides share a colour even in albedo | palette |
 | `palette_failure_cvd` | palette collapses under a CVD type | palette (colourblind-unsafe) |
 
-Output keys: `applicable, separated` (as-rendered), `margin` (comfortable|thin|fail),
-`score, worst_condition, worst_pair, per_condition_delta_e, normal_delta_e,
-as_rendered_delta_e, palette_delta_e, palette_separated, palette_source`
-("albedo"|"chroma_percentile"), `side_chroma, diagnosis, threshold, warn_threshold,
-representative_srgb, reasoning`.
+Output keys: `applicable, separated` (as-rendered), `margin` + `palette_margin`
+(comfortable|thin|fail), `score, worst_condition, worst_pair, per_condition_delta_e,
+normal_delta_e, as_rendered_delta_e, palette_delta_e, palette_separated,
+palette_worst_condition, palette_source` ("albedo"|"chroma_percentile"),
+`side_chroma, diagnosis, threshold, warn_threshold, representative_srgb, reasoning`.
 
 Config `IDENTITY_CONFIG` (override via `config=`):
 - `delta_e_threshold` = **15.0** — fail line ("distinct at a glance", above the ~10
