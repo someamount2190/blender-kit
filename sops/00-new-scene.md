@@ -10,10 +10,21 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 - **PASS:** binary located, version known, one-cube test render produced AND
   viewed. If you cannot view a PNG, STOP — the visual loop is the whole point.
 
+### Gate 1.5 — Research proportions (representational objects only)
+- If building a recognizable real-world object (sword, chair, car, rifle, …),
+  do NOT guess dimensions from your prior — that yields "slightly off scale /
+  edge & point placement" errors. Follow `references/proportions.md`: find 5–10
+  sourced references, synthesize a HELD BELIEF (dimension table), record it, and
+  keep the numbers as comments in the scene script.
+- Skip for abstract/blockout-only scenes (tactical massing, primitives).
+- **PASS:** a sourced held-belief table exists (or this gate is N/A) before any
+  geometry is placed.
+
 ### Gate 2 — Blockout geometry (data API only)
 - Build with `blendkit.build` (`add_box/cylinder/plane/...`, `grid`, `array`).
-- Place objects in METERS. Keep each object's underside on its support
-  (a box of height h sitting on the floor has `location.z = h/2`).
+- Place objects in METERS, to the held-belief numbers when Gate 1.5 applies.
+  Keep each object's underside on its support (a box of height h on the floor
+  has `location.z = h/2`).
 - **NEVER** `bpy.ops.mesh.*` / `bpy.ops.object.*`. **NEVER** set rotation in
   raw radians — use `transform.set_rotation_deg`.
 - **PASS:** all intended objects exist; `len(scene.objects)` matches your plan.

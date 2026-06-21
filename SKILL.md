@@ -39,6 +39,10 @@ You may not say a scene is finished from code alone. "Looks good" requires a PNG
 you actually viewed. If you cannot view the render, STOP and say so.
 
 ## Hard rules
+0. **Building a real-world object? Research proportions FIRST.** Don't model a
+   sword/chair/car/etc. from your prior — get 5–10 sourced references, form a
+   held belief, build to it. See `references/proportions.md` (held-beliefs
+   library) and SOP-00 Gate 1.5. Skip for abstract/blockout scenes.
 1. **Geometry/edits: `bpy.data` + `bmesh` only, never `bpy.ops`.** Ops depend on
    mode/active-object/area context that does not exist in `-b`. Use `blendkit.build`.
 2. **All rotation through `transform.set_rotation_deg` (DEGREES in).** Stops the
