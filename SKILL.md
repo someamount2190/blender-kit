@@ -81,13 +81,23 @@ you actually viewed. If you cannot view the render, STOP and say so.
 
 Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
 
-## References
-- `references/proportions.md` — research real-world dimensions before building a
-  recognizable object; held-beliefs library (incl. sword proportions + hilt anatomy).
-- `references/rendering-metal.md` — recipe for making metal/blades read (Metallic
-  1.0, roughness 0.1–0.3, anisotropy along the blade, a strip-softbox streak,
-  Cycles/raytracing); incl. the "dark floor needs a different recipe" caveat.
-- `references/bpy_gotchas.md` — seeded bpy failure catalog.
+## References & per-key learning loop
+- `references/proportions.md` — the research-first WORKFLOW (5–10 sources → held
+  belief → build → render/judge) for representational objects.
+- **Per-key learnings (one file per key, so catalogs don't bloat):**
+  - `references/objects/<slug>.md` (+ `INDEX.md`) — per-object dimensions/anatomy/
+    build learnings. Seeded: `sword`.
+  - `references/materials/<slug>.md` (+ `INDEX.md`) — per-material/texture shader +
+    lighting learnings. Seeded: `polished-steel`, `brass`.
+  - **Consult the INDEX + the relevant entry BEFORE building/texturing**; after a
+    pass VERIFIES, route the learning with
+    `python scripts/record_learning.py --kind object|material --key … --verified-by …`
+    (creates the file + one index line, or appends a dated entry). Record only
+    verified learnings — same anti-poison rule as `LEARNINGS.md`.
+- `references/rendering-metal.md` — GENERAL metal recipe (anisotropy, strip-softbox
+  streak, Cycles/raytracing; dark-floor caveat). Material-specific deltas → `materials/`.
+- `references/bpy_gotchas.md` — seeded bpy failure catalog. `LEARNINGS.md` — bpy
+  error fixes (keyed by error_signature).
 
 ## Design judgment (grounded, render-verified)
 For tactical scenes, follow `sops/05-tactical-design.md`. It is backed by:

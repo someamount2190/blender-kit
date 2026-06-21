@@ -1,0 +1,6 @@
+# Material learnings — index
+
+One line per material; open the linked file for the detail.
+
+- [polished steel](polished-steel.md) — metallic 1.0, roughness 0.14, anisotropic 0.7; needs strip-softbox streak + Cycles
+- [brass](brass.md) — metallic 1.0, color 0.86/0.68/0.30, roughness 0.28 — guard/ferrule/pommel

@@ -13,12 +13,14 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 ### Gate 1.5 — Research proportions (representational objects only)
 - If building a recognizable real-world object (sword, chair, car, rifle, …),
   do NOT guess dimensions from your prior — that yields "slightly off scale /
-  edge & point placement" errors. Follow `references/proportions.md`: find 5–10
-  sourced references, synthesize a HELD BELIEF (dimension table), record it, and
-  keep the numbers as comments in the scene script.
+  edge & point placement" errors.
+- **Consult FIRST:** `references/objects/INDEX.md` → if the object has an entry,
+  open `references/objects/<slug>.md` and build from it (skip re-research).
+- **If new:** follow `references/proportions.md` — find 5–10 sourced references,
+  synthesize a HELD BELIEF, keep the numbers as comments in the scene script.
 - Skip for abstract/blockout-only scenes (tactical massing, primitives).
-- **PASS:** a sourced held-belief table exists (or this gate is N/A) before any
-  geometry is placed.
+- **PASS:** a sourced held-belief (from the object file or fresh research) exists,
+  or this gate is N/A, before any geometry is placed.
 
 ### Gate 2 — Blockout geometry (data API only)
 - Build with `blendkit.build` (`add_box/cylinder/plane/...`, `grid`, `array`).
@@ -75,3 +77,13 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 - State what you built, cite the contact sheet path you viewed, and paste the
   final inspect summary. If anything is still imperfect, say so explicitly —
   never claim "looks good" you did not verify by eye.
+
+### Gate 11 — Record learnings (only what the render/inspect VERIFIED)
+- Route per-key learnings (don't bloat one catalog, don't hand-edit the index):
+  - object-specific (dimensions/anatomy/build/topology surprises) →
+    `python scripts/record_learning.py --kind object --key "<obj>" --verified-by "<render>" …`
+  - material/texture-specific (shader values, lighting that made it read) →
+    `… --kind material --key "<material>" …`
+- Only record what a pass proved; cite the render in `--verified-by`. Skip for
+  throwaway/abstract scenes.
+- **PASS:** new verified learnings are in their per-key files (or none to record).
