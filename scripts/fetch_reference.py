@@ -30,6 +30,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -45,8 +46,18 @@ _SIGS = [
 ]
 # Descriptive UA — Wikimedia (and others) throttle/deny generic urllib agents
 # with 429; a tool-name + contact UA per their bot policy gets served normally.
+# The contact is read from BLENDERKIT_CONTACT (email or URL) so no personal
+# address is hardcoded in the repo.
+_CONTACT = os.environ.get("BLENDERKIT_CONTACT", "blender-kit-skill/1.0")
 _UA = ("blendkit-reference-fetcher/1.0 (educational 3D modeling reference; "
-       "contact christiancorrea0120@gmail.com)")
+       "contact %s)" % _CONTACT)
+
+# Only remote web fetches: file:// would copy arbitrary LOCAL files into the
+# repo, ftp:// and friends are unaudited. Reject everything else loudly.
+_ALLOWED_SCHEMES = ("http", "https")
+# Hard response-size cap: a 2D reference image should never approach this;
+# anything bigger is a mistake (or hostile) and is aborted mid-stream.
+_MAX_BYTES = 25 * 1024 * 1024
 
 
 def slugify(s):
@@ -69,12 +80,28 @@ def _sniff(data):
 
 
 def fetch_one(url, dest_base, timeout=40, retries=2):
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme not in _ALLOWED_SCHEMES:
+        raise ValueError("URL scheme %r not allowed (only %s) — refusing to fetch"
+                         % (scheme or "(none)", "/".join(_ALLOWED_SCHEMES)))
     req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "image/*,*/*"})
     for attempt in range(retries + 1):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-                data = r.read()
+                chunks, total = [], 0            # stream-read so the cap aborts early
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > _MAX_BYTES:
+                        raise ValueError(
+                            "response exceeds the %d MB cap — aborted (a 2D "
+                            "reference should be far smaller; pick another URL)"
+                            % (_MAX_BYTES // (1024 * 1024)))
+                    chunks.append(chunk)
+                data = b"".join(chunks)
             break
         except urllib.error.HTTPError as e:        # back off on rate-limit/unavailable
             if e.code in (429, 503) and attempt < retries:
@@ -138,7 +165,9 @@ def main():
     print("\n%d saved, %d failed. NOW: open each saved image with the Read tool, "
           "confirm it is a usable ortho/blueprint/clear photo, and build against it."
           % (len(saved), len(failed)))
-    return 1 if failed and not saved else 0
+    # ANY failed URL is a non-zero exit — partial success must not read as
+    # success (what saved is kept and summarized above).
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

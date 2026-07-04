@@ -16,6 +16,57 @@ import bpy
 import numpy as np
 
 
+def _to_srgb(a):
+    """bpy returns pixels scene-linear; metrics thresholds live in sRGB
+    (audit fix — keep in sync with metrics._linear_to_srgb)."""
+    a = np.clip(a, 0.0, 1.0)
+    return np.where(a <= 0.0031308, a * 12.92, 1.055 * (a ** (1.0 / 2.4)) - 0.055)
+
+
+def _compat():
+    import sys as _sys
+    _sys.path.insert(0, os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from blendkit import compat
+    return compat
+
+
+class _pinned_view_transform:
+    """Context manager: render with view_transform='Standard' (exposure 0,
+    gamma 1), restoring afterwards. Audit fix: these ID/albedo passes were
+    rendered through the scene's view transform (AgX/Filmic on modern
+    defaults), which tonemaps and desaturates the emissive values — 'unlit
+    base colour' was false and mask thresholds were coupled to a colour
+    management setting nobody controls."""
+
+    def __init__(self, scene):
+        self.scene = scene
+
+    def __enter__(self):
+        vs = self.scene.view_settings
+        self.saved = (vs.view_transform, vs.exposure, vs.gamma, vs.look)
+        try:
+            vs.view_transform = "Standard"
+        except TypeError:  # very old builds
+            vs.view_transform = "Default"
+        vs.exposure = 0.0
+        vs.gamma = 1.0
+        try:
+            vs.look = "None"
+        except TypeError:
+            pass
+        return self
+
+    def __exit__(self, *exc):
+        vs = self.scene.view_settings
+        vs.view_transform, vs.exposure, vs.gamma = self.saved[:3]
+        try:
+            vs.look = self.saved[3]
+        except TypeError:
+            pass
+        return False
+
+
 def _white_emissive():
     m = bpy.data.materials.new("__id_white__")
     m.use_nodes = True
@@ -34,6 +85,7 @@ def _load_lum(path):
     try:
         w, h = img.size
         a = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1]
+        a = _to_srgb(a)
         return 0.2126 * a[:, :, 0] + 0.7152 * a[:, :, 1] + 0.0722 * a[:, :, 2]
     finally:
         bpy.data.images.remove(img)
@@ -44,7 +96,7 @@ def _load_rgb(path):
     try:
         w, h = img.size
         a = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1]
-        return a[:, :, :3]
+        return _to_srgb(a[:, :, :3])
     finally:
         bpy.data.images.remove(img)
 
@@ -62,15 +114,17 @@ def _emissive(color):
     return m
 
 
-def render_albedo(scene, out_dir, res=(480, 480), engine="BLENDER_EEVEE"):
+def render_albedo(scene, out_dir, res=(480, 480), engine=None):
     """Render the UNLIT albedo frame: every surface emits its Principled base
     colour on a black world (no lights). The lighting-robust 'palette' source for
     color_identity — `color_identity(lit_img, regions, albedo_img=render_albedo(...))`.
-    Returns an HxWx3 [0,1] array aligned to the active camera. Restores the scene.
+    Returns an HxWx3 [0,1] sRGB array aligned to the active camera. Restores the
+    scene. Rendered under view_transform='Standard' so the emitted base colour
+    survives untouched (audit fix — AgX/Filmic was desaturating the palette).
     """
-    import sys as _sys
-    _sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-    from blendkit import compat
+    compat = _compat()
+    if engine is None:
+        engine = compat.eevee_engine_id()
     os.makedirs(out_dir, exist_ok=True)
     meshes = [o for o in scene.objects if o.type == "MESH"]
     saved_mats = {o.name: [m for m in o.data.materials] for o in meshes}
@@ -103,7 +157,8 @@ def render_albedo(scene, out_dir, res=(480, 480), engine="BLENDER_EEVEE"):
             o.data.materials.append(em)
         p = os.path.join(out_dir, "__albedo.png")
         scene.render.filepath = p
-        bpy.ops.render.render(write_still=True)
+        with _pinned_view_transform(scene):
+            bpy.ops.render.render(write_still=True)
         img = _load_rgb(p)
     finally:
         for o in meshes:
@@ -127,11 +182,24 @@ def render_albedo(scene, out_dir, res=(480, 480), engine="BLENDER_EEVEE"):
 
 
 def render_region_masks(scene, side_objects, out_dir, res=(480, 480),
-                        lum_thresh=0.5, engine="BLENDER_EEVEE"):
+                        lum_thresh=0.5, engine=None):
     """side_objects = {side_name: [object_name, ...]}. Returns {side_name: HxW
-    bool mask}, aligned to a render of the ACTIVE camera at `res`."""
+    bool mask}, aligned to a render of the ACTIVE camera at `res`.
+
+    Audit fixes: renders under view_transform='Standard' (mask threshold no
+    longer coupled to the scene's colour management), and WARNS on any
+    requested name that matches no mesh (a misspelled name used to silently
+    shrink the mask and flip color_identity verdicts)."""
+    if engine is None:
+        engine = _compat().eevee_engine_id()
     os.makedirs(out_dir, exist_ok=True)
     meshes = [o for o in scene.objects if o.type == "MESH"]
+    mesh_names = {o.name for o in meshes}
+    for side, names in side_objects.items():
+        missing = [n for n in names if n not in mesh_names]
+        if missing:
+            print("WARNING regions.render_region_masks: side %r names match no "
+                  "mesh: %s (mask will be smaller than intended)" % (side, missing))
     saved_hide = {o.name: o.hide_render for o in meshes}
     saved_mats = {o.name: [m for m in o.data.materials] for o in meshes}
     saved_world = scene.world
@@ -162,7 +230,8 @@ def render_region_masks(scene, side_objects, out_dir, res=(480, 480),
                     o.data.materials.append(white)
             p = os.path.join(out_dir, "__mask_%s.png" % side)
             scene.render.filepath = p
-            bpy.ops.render.render(write_still=True)
+            with _pinned_view_transform(scene):
+                bpy.ops.render.render(write_still=True)
             masks[side] = _load_lum(p) > lum_thresh
             # restore materials for the side objects before the next pass
             for o in meshes:

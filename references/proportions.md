@@ -48,5 +48,6 @@ python scripts/record_learning.py --kind material --key "polished steel" ...
 New key → creates the file + adds one index line. Existing key → appends a dated
 entry (index line stays single). Record ONLY after a render/inspect verified it.
 
-Seeded so far: `objects/sword.md`; `materials/polished-steel.md`, `materials/brass.md`.
+For what's already catalogued, read `objects/INDEX.md` and `materials/INDEX.md`
+(the catalogs grow — don't rely on a list here).
 General (not per-object) recipes stay in `references/rendering-metal.md`.

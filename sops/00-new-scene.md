@@ -1,7 +1,16 @@
 # SOP 00 — New Scene (build from scratch)
 
 Numbered gates. **No gate may be skipped.** Each states what PASS looks like.
-Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9.
+Copy `scripts/new_scene.py` as your starting point. Its contract:
+- `--plan <path>` (optional): preflight runs the fail-closed design gate against
+  that plan and BLOCKS on unfilled sections. **Representational builds MUST pass
+  `--plan _tmp/<slug>_plan.md`** (SOP-07). Omitted, it prints a loud
+  `WARNING: DESIGN GATE SKIPPED (no --plan given)` — acceptable only for
+  abstract/blockout scenes.
+- It always runs `inspect.failure_scan()` after `scene_report` (Gates 8 + 9.5).
+- It exits non-zero on preflight abort, render failure, a failing inspect
+  report, or failure_scan failures — a zero exit means the automated gates
+  passed. Gates 1–1.6, 9 (VIEW), 10, and 11 remain yours to do by hand.
 
 ---
 
@@ -92,7 +101,8 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
 - **PASS:** `scene.camera` is set.
 
 ### Gate 6 — Preflight (ABORT gate)
-- `preflight.check()`; print `format_check`.
+- `preflight.check()` (with `plan_path=_tmp/<slug>_plan.md` for representational
+  builds — the design gate re-blocks on a regressed plan); print `format_check`.
 - **PASS:** `result["ok"] is True`. On FAIL, fix the listed errors (no light,
   camera not aimed, NaN/zero-scale) and re-run. Do NOT render on a failed preflight.
 
@@ -113,9 +123,16 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
   look: overlaps, gaps/floating, clipping, wrong scale, intersections,
   off-frame objects.
 - Cross-check what you see against the inspect report. Fix in code (move/scale/
-  reseat objects, re-frame camera), then **return to Gate 6**.
+  reseat objects, re-frame camera), then **return to Gate 6**. For any
+  PROPORTION/SHAPE defect (not a mere placement slip), apply the
+  REFERENCE-GROUNDED FIXES rule from Gate 9.7 first: fetch+VIEW a reference
+  and write down the part's dimensions/ratios before touching the numbers —
+  an eyeballed correction to an eyeballed mistake converges on a new mistake.
 - **PASS:** inspect report is clean (`ok: True`) AND the render visually holds
-  on your own inspection. Only now proceed.
+  on your own inspection. Only now proceed. SOLE exception: a flag may stand
+  ONLY if a `references/` entry documents that exact flag as intentional for
+  this object class (e.g. `objects/sword.md` ferrule overlaps) — cite the entry
+  in your build notes. No citation → fix the flag.
 
 ### Gate 9.5 — Failure scan (SHIP GATE — run on EVERY build)
 - `inspect.failure_scan()` — catches the failures the overlap report misses,
@@ -126,13 +143,66 @@ Copy `scripts/new_scene.py` as your starting point — it implements gates 2–9
   subdiv/anim/export.
 - **PASS:** `failure_scan` is CLEAN (`ok: True`). FLOATING/BELOW-GROUND are NOT
   "judgment calls" — fix them (connect to the parent surface; cap/raise above
-  the floor; or scan-and-remove the strays). Never ship a build you have not
-  failure-scanned.
+  the floor; or scan-and-remove the strays). SOLE exception: a flag may stand
+  ONLY if a `references/` entry documents that exact flag as intentional for
+  this object class (e.g. `failures/waterline-floor-false-positive.md` — a
+  ship's keel is correctly below z=0; `objects/chair.md` intentional floats) —
+  cite the entry in your build notes. No citation → fix the flag. Never ship a
+  build you have not failure-scanned.
+
+### Gate 9.7 — FINAL HARSH CRITIQUE + fix pass (ship gate for quality)
+All green gates prove the build is CORRECT, not that it is GOOD. Before
+reporting, attack it:
+- Re-view every render (canonical + detail sheets) as a hostile art director
+  who assumes the model is WRONG. Produce a written critique of **at least 3
+  concrete, render-visible defects**, each with severity (fix-now / accept) and
+  the specific fix. Generic praise is a FAILED critique; "nothing wrong" is
+  almost always a failed critique on a first pass.
+- Critique against the craft, not just the checklist: material response (does
+  the metal read as metal, or wash to white? — `references/rendering-metal.md`
+  dark-floor caveat), scale cues, silhouette, whether each FEATURE PART actually
+  reads at its own scale in the detail sheet, mechanical plausibility of seams,
+  uniformity that smells procedural (perfectly even spacing/rotation reads CNC,
+  not crafted), and the CLICHES.md list.
+- Cold eyes beat warm eyes: if you can spawn a subagent, give it ONLY the
+  render paths (no build context) and ask for the 3 worst things about the
+  model; fold its findings in.
+- **ENGINEER PASS (critic -> engineer -> fix):** the critic judges; it does
+  not know the toolkit. Feed the critique + the build script + the blendkit
+  module list to a SECOND subagent acting as the implementation engineer:
+  for each critique item it must return (a) a concrete fix expressed in
+  kit calls / parameter changes / new helper functions, (b) a feasibility
+  label — FIX-NOW (kit can do it today) / KIT-EXTENSION (small new helper
+  makes it possible) / ACCEPT (beyond the kit; say why), and (c) the
+  expected visual delta. This closes the gap where a valid critique dies
+  because the builder can't see HOW to apply it — and it surfaces cheap
+  kit extensions the builder is too close to notice.
+- **REFERENCE-GROUNDED FIXES (mandatory for every geometry/proportion
+  defect the checks or critic find):** before implementing the fix, the
+  engineer (or builder) must obtain for the AFFECTED PART: (1) a VISUAL
+  reference — an existing `references/refs/` image or a fresh
+  `scripts/fetch_reference.py` fetch, VIEWED with the image tool — and
+  (2) SPECIFICATIONS/DIMENSIONS — the part's canonical measurements,
+  width/length ratios, anchor heights, and overlap direction, written as
+  NUMBERS. The fix must cite both; the numbers go back into the plan's
+  WHAT section and become `check_ratios`/`check_alignment` specs where
+  expressible. Fixing a flagged part from the critique text alone is how
+  the armor grew a giraffe neck TWICE: the first fix shortened a connector
+  without the joint's datum (helmet must be ~1.7x wider than the neck,
+  chin ~4cm above the shoulder line, helmet skirt overlaps the gorget) —
+  see `references/failures/gap-fixed-by-stretching-connector`. A defect
+  without a reference-and-numbers trail is not fixed; it is re-guessed.
+- FIX the fix-now items (and any cheap kit-extensions worth it), re-render,
+  re-view (return to Gate 6). Accepted defects must be LISTED in the report
+  with the reason — never silently.
+- **PASS:** one full critique round produced no new fix-now defects, and every
+  accepted defect is written down.
 
 ### Gate 10 — Report
 - State what you built, cite the contact sheet path you viewed, and paste the
-  final inspect + failure-scan summary. If anything is still imperfect, say so
-  explicitly — never claim "looks good" you did not verify by eye.
+  final inspect + failure-scan summary. Include the Gate 9.7 critique and its
+  accepted-defects list. If anything is still imperfect, say so explicitly —
+  never claim "looks good" you did not verify by eye.
 
 ### Gate 11 — Record learnings (only what the render/inspect VERIFIED)
 - Route per-key learnings (don't bloat one catalog, don't hand-edit the index):

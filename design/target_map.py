@@ -10,7 +10,9 @@ Config is passed in (not edited in-file) so every Phase-3 change is explicit and
 revertible — same map + same config => same score.
 """
 import os, sys, json, math
-SKILL = r"C:\Users\Christian Correa\.claude\skills\blender-kit"
+# derive the skill root from __file__ (same pattern as the pass scripts) —
+# audit fix: the hardcoded per-user path broke any other user/clone.
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
 sys.path.insert(0, os.path.join(SKILL, "design"))
 import bpy
@@ -119,11 +121,24 @@ def score():
 
     def clamp(v):
         return max(0.0, min(1.0, v))
+    notes = []
+    # P5/P3 readability: less clutter is better (target edge_density <= 0.012).
+    # Audit fix: an empty/black frame has edge_density 0 and used to score a
+    # PERFECT 1.0 — gate on content presence first.
+    if m["mean_luminance"] < 0.02:
+        readability = 0.0
+        notes.append("readability: no_content (mean_luminance %.4f < 0.02 — "
+                     "empty/black frame, edge_density is meaningless)"
+                     % m["mean_luminance"])
+    else:
+        readability = round(clamp(1 - (m["edge_density"] - 0.010) / 0.020), 3)
     dims = {
-        # P5/P3 readability: less clutter is better (target edge_density <= 0.012)
-        "readability": round(clamp(1 - (m["edge_density"] - 0.010) / 0.020), 3),
-        # P1/P3 hierarchy/anchor: clear focal (target focal_ratio ~ 10)
-        "hierarchy": round(clamp(m["focal_ratio"] / 10.0), 3),
+        "readability": readability,
+        # P1/P3 hierarchy/anchor: clear focal. Audit fix: rescaled — a
+        # landmark-less scene sits at focal_ratio ~7 and clamp(f/10) gave it 71%
+        # credit; calibration pair from CONFLICTS.md: V=7.10 (no anchor) /
+        # A=10.14 (anchor), so score (f-6)/6 -> ~0.17 at 7, 1.0 at >=12.
+        "hierarchy": round(clamp((m["focal_ratio"] - 6.0) / 6.0), 3),
         # P6 lighting: not flat (target contrast ~ 0.18)
         "lighting": round(clamp(m["contrast"] / 0.18), 3),
         # P4 fit: player clears the doorway (no overlaps)
@@ -135,6 +150,8 @@ def score():
     out = {"version": VERSION, "config": CFG, "dims": dims, "composite": composite,
            "metrics": m, "player_overlaps": len(player_overlaps),
            "pair": os.path.join(OUT, "%s_pair.png" % VERSION)}
+    if notes:
+        out["notes"] = notes
     print("SCORE_JSON:", json.dumps(out))
     weakest = min(dims, key=dims.get)
     print("WEAKEST:", weakest, dims[weakest])

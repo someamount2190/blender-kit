@@ -88,7 +88,8 @@ def bark(name="Bark", plate=(0.36, 0.22, 0.13, 1.0), furrow=(0.15, 0.08, 0.04, 1
     try:
         vor.feature = "DISTANCE_TO_EDGE"
     except Exception:
-        pass
+        print("WARNING: bark(%r): Voronoi DISTANCE_TO_EDGE unavailable on this "
+              "build — falling back to F1 cells (blobby, not furrowed)" % name)
     if "Scale" in vor.inputs:
         vor.inputs["Scale"].default_value = 1.0
     nt.links.new(mapping.outputs["Vector"], vor.inputs["Vector"])
@@ -177,8 +178,13 @@ def emissive(name="Emissive", color=(1.0, 0.8, 0.4, 1.0), strength=5.0):
     applied = compat.principled_set(
         bsdf, base_color=color, emission_color=color, emission_strength=strength)
     if "emission_color" not in applied:
-        # very old builds: single 'Emission' color socket, no strength
-        compat.principled_set(bsdf, emission_color=color)
+        # very old builds: try the single 'Emission' color socket directly
+        em = bsdf.inputs.get("Emission")
+        if em is not None:
+            em.default_value = color
+        else:
+            print("WARNING: emissive(%r): no emission socket on this build's "
+                  "Principled BSDF — material will not glow" % name)
     return mat
 
 

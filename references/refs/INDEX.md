@@ -8,3 +8,4 @@ One line per reference; open the linked file for the detail.
 - [anime head](anime-head.md) — 2D refs: front
 - [aircraft carrier](aircraft-carrier.md) — 2D refs: deck-aerial
 - [windows 95 pc](windows-95-pc.md) — 2D refs: setup
+- [giraffe](giraffe.md) — 2D refs: side-standing, walking-profile

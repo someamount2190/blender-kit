@@ -31,7 +31,9 @@ DESIGN FIRST (representational / multi-part / character / organic) — SOP-07:
   scaffold the plan:  python scripts/plan_build.py "<object>"
   fill it: WHAT (proportions) + VISUAL (fetch+VIEW ref) + HOW (construction
            method — research the craft, not your prior) + FAILURES (common
-           mistakes + the guard) + DECOMPOSE (part -> technique -> check)
+           mistakes + the guard) + FEATURE PARTS (identity parts as first-class
+           geometry + placement logic) + DECOMPOSE (part -> technique -> check)
+           — all SIX plan sections
   -> design_gate must PASS. NO bmesh/geometry until it does.
 then BUILD (data API + bmesh, NEVER bpy.ops)
   -> preflight.check(plan_path=_tmp/<slug>_plan.md)   [ABORTS if design gate
@@ -41,6 +43,16 @@ then BUILD (data API + bmesh, NEVER bpy.ops)
   -> VIEW the PNGs with your image tool AND read the inspect report
   -> fix overlaps / floating / clipping / bad scale / wrong ratios
   -> repeat until it visually holds
+  -> FINAL HARSH CRITIQUE (SOP-00 Gate 9.7): attack the passing build as a
+     hostile art director — >=3 concrete render-visible defects (material
+     read, scale cues, procedural uniformity, feature-part legibility);
+     then the ENGINEER PASS: a second subagent maps each critique item to
+     concrete kit calls with a feasibility label (FIX-NOW / KIT-EXTENSION /
+     ACCEPT); every geometry/proportion fix must be REFERENCE-GROUNDED —
+     fetch+VIEW an image AND write the part's dimensions/ratios (into the
+     plan + check_ratios) BEFORE implementing (see Gate 9.7; the giraffe-
+     neck failure was two rounds of un-referenced fixing); FIX the fix-now
+     items, re-render; list accepted defects
   -> THEN report, citing the render you looked at
 ```
 You may not write geometry before the design gate passes, and you may not say a
@@ -93,6 +105,7 @@ viewed. If you cannot view the render, STOP and say so.
 | Verify Blender / first run / install elsewhere | `sops/04-env-verify.md` |
 | Tactical-level design pass (layout/cover/lighting reads) | `sops/05-tactical-design.md` |
 | Anything beyond a simple prop (build draft → detail each part) | `sops/06-draft-then-detail.md` |
+| PHOTOREAL human / realistic face or character | `sops/08-photoreal-human.md` |
 
 ## The toolkit (`scripts/blendkit/`, import after adding `scripts/` to sys.path)
 - `compat`     version detect + Principled socket shim + engine ids + Cycles enable.
@@ -100,12 +113,14 @@ viewed. If you cannot view the render, STOP and say so.
 - `transform`  `set_location/rotation_deg/scale`, `look_at`, `apply_transforms` (no ops).
 - `material`   `concrete/metal/plastic/emissive/glass/diffuse` (version-aware), `assign`.
 - `light`      `three_point`, `sun`, `world_sky`.
-- `camera`     `frame_scene` (auto-fit), `frame_scene_ortho_top` (blueprint), `orbit_positions`.
-- `render`     `canonical_views` (persp+front+top + contact sheet + log), Cycles auto-fallback.
+- `camera`     `frame_scene` (auto-fit), `frame_scene_ortho_top` (blueprint), `frame_object` (per-part close-up), `orbit_positions`.
+- `render`     `canonical_views` (persp+front+top + contact sheet + log), `detail_views` (per-feature-part close-ups + detail sheet), Cycles auto-fallback, black frames FAIL.
+- `detail`     INTRICACY kit: `panel_groove`/`boolean_cut` (clean re-quads), `bevel_sharp` (bevel LAST), `greeble_region` (seeded, collision-free, embedded), `bolt_ring`. See `references/techniques/boolean-bevel-greeble-detail`.
+- `human`      PHOTOREAL humans (MPFB + CC0 assets + HDRI + Cycles): `generate_human(macro, skin, hair, ...)`, `hdri_world`, `key_light`, `portrait`. Follow `sops/08-photoreal-human.md` — primitives top out at stylized busts; this is the path past that ceiling.
 - `plan`       `scaffold()` the BUILD PLAN + `design_gate()` (SOP-07). Start a build with `scripts/plan_build.py "<object>"`.
 - `preflight`  `check(plan_path=…)` cheap pre-render gate; ABORTS on an incomplete design plan too.
 - `inspect_core` PURE python AABB overlap/float/degenerate detector (unit-testable).
-- `inspect`    bpy adapter -> `scene_report()`.
+- `inspect`    bpy adapter -> `scene_report()`, `topology_gate([parts])` (PER-PART n-gon/doubles verdicts for feature parts — pair with `render.detail_views`; see `references/techniques/per-part-detail-verification`).
 - `debug`      `report()/classify_file()` error classifier consulting memory.
 
 Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
@@ -115,9 +130,9 @@ Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
   belief → build → render/judge) for representational objects.
 - **Per-key learnings (one file per key, so catalogs don't bloat):**
   - `references/objects/<slug>.md` (+ `INDEX.md`) — per-object dimensions/anatomy/
-    build learnings. Seeded: `sword`.
+    build learnings. See `INDEX.md` for what's catalogued (the list grows).
   - `references/materials/<slug>.md` (+ `INDEX.md`) — per-material/texture shader +
-    lighting learnings. Seeded: `polished-steel`, `brass`.
+    lighting learnings. See `INDEX.md` for what's catalogued.
   - `references/patterns/<slug>.md` (+ `INDEX.md`) — mathematical/botanical
     PLACEMENT rules (phyllotaxis/golden-angle, recursive branching). Build natural
     repeated/branching forms with `blendkit.phyllotaxis`, not even spacing.
@@ -129,9 +144,12 @@ Start a new scene by copying `scripts/new_scene.py` (it already runs the loop).
     connect), and degenerate geometry.
   - **Consult the INDEX + the relevant entry BEFORE building/texturing**; after a
     pass VERIFIES, route the learning with
-    `python scripts/record_learning.py --kind object|material|pattern|failure --key … --verified-by …`
+    `python scripts/record_learning.py --kind object|material|pattern|technique|reference|failure --key … --verified-by …`
     (creates the file + one index line, or appends a dated entry). Record only
-    verified learnings — same anti-poison rule as `LEARNINGS.md`.
+    verified learnings — same anti-poison rule as `LEARNINGS.md`. Construction
+    METHODS (how a class of object is built) go under `--kind technique`, NOT
+    `pattern` — patterns are placement math, and misfiled techniques have already
+    had to be cleaned out of that catalog once (see `references/patterns/INDEX.md`).
 - `references/rendering-metal.md` — GENERAL metal recipe (anisotropy, strip-softbox
   streak, Cycles/raytracing; dark-floor caveat). Material-specific deltas → `materials/`.
 - `references/bpy_gotchas.md` — seeded bpy failure catalog. `LEARNINGS.md` — bpy

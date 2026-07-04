@@ -62,6 +62,25 @@ def principled_socket(bsdf, friendly_key):
     return None
 
 
+def _coerce_value(sock, value):
+    """Bridge socket-TYPE changes across versions (e.g. 'Specular Tint' and
+    'Sheen Tint' were floats in 3.x, RGBA colors in 4.0+). A bare number aimed
+    at an RGBA socket becomes a grey (v, v, v, 1.0); a color aimed at a float
+    socket becomes the mean of its RGB channels. Anything else passes through."""
+    is_seq = hasattr(value, "__len__") and not isinstance(value, (str, bytes))
+    if sock.type == "RGBA" and not is_seq:
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return value
+        return (v, v, v, 1.0)
+    if sock.type == "VALUE" and is_seq:
+        rgb = list(value)[:3]
+        if rgb:
+            return sum(float(c) for c in rgb) / len(rgb)
+    return value
+
+
 def principled_set(bsdf, **kwargs):
     """Set Principled BSDF default_values by friendly key. Returns list of
     keys that were applied (skips keys with no matching socket on this build).
@@ -74,7 +93,7 @@ def principled_set(bsdf, **kwargs):
         sock = principled_socket(bsdf, key)
         if sock is None:
             continue
-        sock.default_value = value
+        sock.default_value = _coerce_value(sock, value)
         applied.append(key)
     return applied
 

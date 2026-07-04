@@ -41,13 +41,18 @@ def look_at(obj, target=(0.0, 0.0, 0.0), up="Y", track="-Z"):
     """Aim an object's local -Z (camera/light convention) at a world point.
 
     `target` may be a 3-tuple or a bpy object (its world location is used).
+
+    NOTE: writes a WORLD-space-derived rotation into obj.rotation_euler, so it
+    is only correct for UNPARENTED objects — a parent's rotation would be
+    applied on top of it and skew the aim.
     """
     # matrix_world can be STALE right after a location assignment because the
     # depsgraph hasn't re-evaluated yet; flush so the aim uses the real origin.
     try:
         bpy.context.view_layer.update()
     except Exception:
-        pass
+        print("WARNING: look_at(%r): view_layer.update() failed — aiming from "
+              "a possibly stale matrix_world" % obj.name)
     if hasattr(target, "matrix_world"):
         tgt = target.matrix_world.to_translation()
     else:
@@ -72,6 +77,14 @@ def apply_transforms(obj, location=True, rotation=True, scale=True):
         raise TypeError("apply_transforms only supports MESH objects, got %r" % obj.type)
 
     loc, rot, scl = obj.matrix_basis.decompose()
+    if rotation and not scale and (
+            max(scl.x, scl.y, scl.z) - min(scl.x, scl.y, scl.z) > 1e-6):
+        # baking R but leaving a non-uniform S on the object reorders R and S
+        # in the world transform (S@R != R@S) — the shape visibly changes.
+        print("WARNING: apply_transforms(%r): baking rotation but NOT scale on "
+              "a non-uniformly scaled object (scale=%.4g,%.4g,%.4g) changes its "
+              "world-space shape — bake scale too, or apply scale first"
+              % (obj.name, scl.x, scl.y, scl.z))
     mat_loc = mathutils.Matrix.Translation(loc) if location else mathutils.Matrix.Identity(4)
     mat_rot = rot.to_matrix().to_4x4() if rotation else mathutils.Matrix.Identity(4)
     mat_scl = mathutils.Matrix.Diagonal(scl.to_4d()) if scale else mathutils.Matrix.Identity(4)

@@ -15,8 +15,28 @@ except Exception:  # pragma: no cover
     np = None
 
 
+def _require_np():
+    if np is None:
+        raise ImportError(
+            "metrics.py requires numpy (bundled with Blender's python). "
+            "Run inside Blender or install numpy.")
+
+
+def _linear_to_srgb(c):
+    """Inverse of _srgb_to_linear: scene-linear -> sRGB display encoding."""
+    c = np.clip(np.asarray(c, dtype=np.float32), 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * (c ** (1.0 / 2.4)) - 0.055)
+
+
 def load_png(path):
-    """Load a PNG to HxWx3 float array in [0,1]. Uses bpy (run inside Blender)."""
+    """Load a PNG to HxWx3 float array in [0,1], in sRGB (display) space.
+
+    Uses bpy (run inside Blender). IMPORTANT (audit fix): bpy returns
+    `img.pixels` in SCENE-LINEAR floats — the PNG's sRGB values are linearized
+    on load. Every metric and threshold in this module is specified and
+    calibrated on sRGB input (see METRICS.md contract), so we encode back to
+    sRGB here. Never feed raw `img.pixels` to these metrics."""
+    _require_np()
     import bpy
     img = bpy.data.images.load(path, check_existing=False)
     try:
@@ -24,12 +44,13 @@ def load_png(path):
         arr = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
         # bpy pixels are bottom-row-first; flip to top-row-first for intuition
         arr = arr[::-1]
-        return arr[:, :, :3]
+        return _linear_to_srgb(arr[:, :, :3])
     finally:
         bpy.data.images.remove(img)
 
 
 def _lum(img):
+    _require_np()
     return 0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]
 
 
@@ -67,31 +88,44 @@ def focal_strength(img, grid=12):
     center in normalized (x, y)."""
     lum = _lum(img)
     h, w = lum.shape
-    ch, cw = max(1, h // grid), max(1, w // grid)
+    # array_split covers remainder rows/cols too (audit fix: the old h//grid
+    # slicing silently dropped up to grid-1 rows/cols on non-divisible sizes)
+    row_edges = np.array_split(np.arange(h), grid)
+    col_edges = np.array_split(np.arange(w), grid)
     best, best_xy = 0.0, (0.5, 0.5)
     stds = []
-    for gy in range(grid):
-        for gx in range(grid):
-            cell = lum[gy * ch:(gy + 1) * ch, gx * cw:(gx + 1) * cw]
-            if cell.size == 0:
+    for ridx in row_edges:
+        if ridx.size == 0:
+            continue
+        for cidx in col_edges:
+            if cidx.size == 0:
                 continue
+            cell = lum[ridx[0]:ridx[-1] + 1, cidx[0]:cidx[-1] + 1]
             s = float(cell.std())
             stds.append(s)
             if s > best:
                 best = s
-                best_xy = ((gx + 0.5) / grid, (gy + 0.5) / grid)
+                best_xy = ((cidx[0] + cidx[-1] + 1) / 2.0 / w,
+                           (ridx[0] + ridx[-1] + 1) / 2.0 / h)
     mean_s = (sum(stds) / len(stds)) if stds else 1e-6
     ratio = best / mean_s if mean_s > 1e-6 else 0.0
     return {"focal_ratio": round(ratio, 3), "focal_xy": (round(best_xy[0], 3), round(best_xy[1], 3))}
 
 
-def balance(img):
+def balance(img, min_mean_lum=0.005):
     """Luminance centroid offset from frame center, normalized to [-1,1] per
     axis. A centered/symmetric composition -> near (0,0); weight piled on one
-    side -> large |dx|."""
+    side -> large |dx|.
+
+    Audit fix: a black/near-black frame has no meaningful centroid (the old
+    code reported the top-left corner = maximal imbalance). Below
+    `min_mean_lum` we return neutral with degenerate=True — do not chase
+    balance numbers on a frame with no content."""
     lum = _lum(img)
     h, w = lum.shape
     total = lum.sum() + 1e-9
+    if float(lum.mean()) < min_mean_lum:
+        return {"dx": 0.0, "dy": 0.0, "offset": 0.0, "degenerate": True}
     xs = np.arange(w)[None, :]
     ys = np.arange(h)[:, None]
     cx = float((lum * xs).sum() / total)
@@ -102,6 +136,11 @@ def balance(img):
 
 
 def _sobel(lum):
+    """NOTE (audit): despite the name this is an unnormalized CENTRAL
+    DIFFERENCE, not a true Sobel (no smoothing kernel, borders zero, magnitude
+    ~4x smaller). The edge_density threshold below is calibrated to THIS
+    operator on sRGB input — do not swap in a real Sobel without recalibrating,
+    and remember the measure scales with exposure."""
     gx = np.zeros_like(lum)
     gy = np.zeros_like(lum)
     gx[:, 1:-1] = lum[:, 2:] - lum[:, :-2]
@@ -118,23 +157,43 @@ def edge_density(img, thresh=0.08):
 
 def symmetry(img):
     """Bilateral (left-right) symmetry in [0,1]. 1 = mirror-identical halves.
-    Competitive fairness leans high; asymmetric variety leans low."""
+    Competitive fairness leans high; asymmetric variety leans low.
+
+    Audit fix: the score is min(structural, brightness_fairness). Pure
+    mean-subtracted correlation is invariant to one half being uniformly
+    brighter — exactly the PvP-fairness violation this metric gates (SOP-05
+    Gate 4) — so a per-half mean-luminance ratio now caps the score. Two
+    uniform (zero-variance) halves are structurally mirror-identical and score
+    on fairness alone (the old code returned 0.5 for a flat frame)."""
     lum = _lum(img)
     h, w = lum.shape
     half = w // 2
     left = lum[:, :half]
     right = lum[:, w - half:][:, ::-1]
-    a = left.ravel() - left.mean()
-    b = right.ravel() - right.mean()
-    denom = (np.sqrt((a * a).sum()) * np.sqrt((b * b).sum())) + 1e-9
-    corr = float((a * b).sum() / denom)
-    return round((corr + 1) / 2, 3)  # map [-1,1] -> [0,1]
+    lm, rm = float(left.mean()), float(right.mean())
+    a = left.ravel() - lm
+    b = right.ravel() - rm
+    va, vb = float((a * a).sum()), float((b * b).sum())
+    if va < 1e-12 and vb < 1e-12:
+        structural = 1.0          # both halves uniform: mirror-identical
+    elif va < 1e-12 or vb < 1e-12:
+        structural = 0.0          # one flat, one textured: maximally unlike
+    else:
+        corr = float((a * b).sum() / (math.sqrt(va) * math.sqrt(vb)))
+        structural = (corr + 1) / 2  # map [-1,1] -> [0,1]
+    fairness = (min(lm, rm) + 1e-9) / (max(lm, rm) + 1e-9)
+    return round(min(structural, fairness), 3)
 
 
 def skyline_variation(img, bg_thresh=0.04):
     """Std of the per-column silhouette top edge, normalized by image height.
     A flat, monotone skyline -> low; varied massing/heights -> high. Background
-    is taken as the median of the top scanline."""
+    is taken as the median of the top scanline.
+
+    LIMITATION (audit): only meaningful for SIDE-ON views whose top scanline is
+    sky/background. On ortho-top renders (row 0 is floor) and gradient skies
+    the number is noise — it is still emitted in summary(); do not chase it
+    there."""
     lum = _lum(img)
     h, w = lum.shape
     bg = float(np.median(lum[0, :]))
@@ -275,6 +334,10 @@ def ciede2000(lab1, lab2):
     if C1p * C2p == 0:
         avg_hp = h1p + h2p
     elif abs(h1p - h2p) > 180:
+        # NOTE (audit): Sharma subtracts 360 when h1p+h2p >= 360; we always add.
+        # The 360-degree offset cancels in every consumer (T's cosines are
+        # 2*pi-periodic; the d_theta Gaussian at 275 deg is ~0 for both values)
+        # so this deviation is numerically benign — verified, keep the comment.
         avg_hp = (h1p + h2p + 360) / 2.0
     else:
         avg_hp = (h1p + h2p) / 2.0

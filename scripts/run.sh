@@ -41,8 +41,11 @@ fi
 
 LOGDIR="$SKILL_ROOT/logs"
 mkdir -p "$LOGDIR"
+# PID + milliseconds in the name so concurrent runs never truncate each other
 TS="$(date +%Y%m%d_%H%M%S)"
-LOG="$LOGDIR/${TS}.log"
+MS="$(date +%3N 2>/dev/null)"
+case "$MS" in *[!0-9]*|"") MS="000" ;; esac   # BSD date prints a literal 'N'
+LOG="$LOGDIR/${TS}_${MS}_$$.log"
 
 {
   echo "# run.sh $(date)"

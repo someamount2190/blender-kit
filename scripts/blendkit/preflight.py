@@ -5,12 +5,28 @@ check(scene) returns a dict {ok, errors, warnings}. Treat `errors` as blocking.
 """
 
 import math
+import os
 
 import bpy
 import mathutils
 
 from . import inspect as bk_inspect
+from . import inspect_core as bk_core
 from . import plan as bk_plan
+
+#: skill root = parent of scripts/ (this file lives in scripts/blendkit/)
+_SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _resolve_plan_path(plan_path):
+    """Audit fix: SOPs pass the relative `_tmp/<slug>_plan.md`, but Blender's
+    CWD is wherever the terminal was — a genuinely filled plan then looked
+    missing and the gate blocked with a misleading 'no BUILD PLAN'. Resolve
+    relative paths against the CWD first, then the skill root."""
+    if os.path.isabs(plan_path) or os.path.exists(plan_path):
+        return plan_path
+    alt = os.path.join(_SKILL_ROOT, plan_path)
+    return alt if os.path.exists(alt) else plan_path
 
 
 def _is_finite_vec(v):
@@ -39,6 +55,7 @@ def check(scene=None, require_light=True, camera_cone_deg=70.0, plan_path=None):
 
     # 0. DESIGN GATE — no geometry/render until the build plan is filled
     if plan_path is not None:
+        plan_path = _resolve_plan_path(plan_path)
         g = bk_plan.design_gate(plan_path)
         if not g["ok"]:
             errors.append("DESIGN GATE: %s -> %s (SOP-07; do not render)"
@@ -52,7 +69,17 @@ def check(scene=None, require_light=True, camera_cone_deg=70.0, plan_path=None):
         errors.append("No renderable mesh objects in scene.")
 
     # 2. lights exist (Eevee/Cycles render black without emitters or world light)
-    world_lit = scene.world is not None and getattr(scene.world, "use_nodes", False)
+    # Audit fix: a nodes-enabled world with Background strength 0 emits nothing
+    # — it used to count as "lit" and let a guaranteed-black frame through.
+    world_lit = False
+    if scene.world is not None and getattr(scene.world, "use_nodes", False):
+        world_lit = True
+        try:
+            bg = scene.world.node_tree.nodes.get("Background")
+            if bg is not None and float(bg.inputs["Strength"].default_value) <= 0.0:
+                world_lit = False
+        except Exception:
+            pass  # exotic world graphs: keep the permissive default
     if require_light and not lights and not world_lit:
         errors.append("No lights and no world lighting — render will be black.")
 
@@ -71,7 +98,12 @@ def check(scene=None, require_light=True, camera_cone_deg=70.0, plan_path=None):
         errors.append("scene.camera is not set.")
     else:
         objs = bk_inspect.collect(scene)
-        bounds = _scene_bounds(objs)
+        # Audit fix: aim the cone test at the SUBJECT center (ground excluded),
+        # matching camera.frame_scene — measuring to the full-AABB center let a
+        # camera aimed at empty floor pass and a correctly subject-aimed camera
+        # fail when a large centered ground skewed the center.
+        subjects = [o for o in objs if not bk_core.name_is_ignored(o["name"], ("Ground", "Floor"))]
+        bounds = _scene_bounds(subjects if subjects else objs)
         if bounds:
             lo, hi = bounds
             center = mathutils.Vector((

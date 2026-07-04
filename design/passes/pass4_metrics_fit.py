@@ -9,7 +9,9 @@ DISCRIMINATOR: inspect.scene_report overlap count (the skill's own metric), plus
 the render showing the player jammed vs clear.
 """
 import os, sys, json
-SKILL = r"C:\Users\Christian Correa\.claude\skills\blender-kit"
+# derive the skill root from __file__ (same pattern as the other passes) —
+# audit fix: the hardcoded per-user path broke any other user/clone.
+SKILL = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
 import bpy
 from blendkit import build, transform, material, light, camera, render

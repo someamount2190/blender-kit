@@ -13,3 +13,6 @@ One line per object; open the linked file for the detail.
 - [anime head](anime-head.md) — stylized anime female head: flattened-face ovoid (subsurf) + layered ellipse-disc eyes + clumped bob hair; proportions off the front grid
 - [aircraft carrier](aircraft-carrier.md) — Nimitz CVN: lofted hull + FLAT flight deck that OVERHANGS the hull 1.87x + 9deg angled deck + STARBOARD island + spotted jets; built through the SOP-07 design gate
 - [windows 95 pc](windows-95-pc.md) — beige CRT (DEEP, tapered back) + lit Win95 desktop (teal+taskbar+Start w/ 4-colour flag+icons+clock) on a horizontal case + keyboard + mouse + desk; feature parts first
+- [human-face-bust](human-face-bust.md) — human head/face proportions + which primitive constructions read vs fail
+- [knight-armor](knight-armor.md) — full plate armour: keeled cuirass loft, lames, pauldrons, museum stand; anti-nutcracker rules
+- [giraffe](giraffe.md) — giraffe/quadruped: measured canon (withers hump, neck diagonal, Masai coat figure-ground)

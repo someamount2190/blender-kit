@@ -46,12 +46,25 @@ plan is incomplete. There is no "I'll plan as I go".
   `check_alignment` / `check_angles` / a seam close-up).
 - **PASS:** §4 is a watchlist of trap → guard.
 
-### D5 — DECOMPOSE: part → technique → check → plan §5
-- One row per part: the part, its construction technique (from D3), and the
-  specific check that will prove it. This is the actual build order.
-- **PASS:** §5 table covers every major part.
+### D5 — FEATURE PARTS: the identity/function parts, designed FIRST → plan §5
+- Name the parts an expert looks at first — the object's IDENTITY and FUNCTION
+  (carrier = aircraft + island; tank = turret + gun; cathedral = spire + facade),
+  NOT the body/mass. For EACH feature part write BOTH:
+  (a) a REAL DESIGN — a part breakdown / detail floor: articulated geometry that
+      reads as the actual thing, never a single primitive or afterthought blob;
+  (b) a PLACEMENT LOGIC — the functional rule that fixes WHERE it goes and HOW
+      it is oriented (verified at ship with `check_placement`/`check_clearance`).
+  This step exists because a carrier shipped with a careful hull and blob
+  aircraft/island: `references/failures/feature-parts-as-afterthought-blobs.md`.
+- **PASS:** §5 names each feature part with a real design + a placement rule.
 
-### D6 — Open the gate
+### D6 — DECOMPOSE: part → technique → check → plan §6
+- One row per part, feature parts FIRST (highest detail): the part, its
+  construction technique (from D3), its placement logic (from D5), and the
+  specific check that will prove it. This is the actual build order.
+- **PASS:** §6 table covers every major part.
+
+### D7 — Open the gate
 - `python scripts/plan_build.py "<object>" --check` (or `plan.design_gate(path)`).
 - **PASS:** DESIGN GATE: PASS. Only now write geometry, threading the plan into
   every `preflight.check(plan_path=…)` so a regression re-blocks the render.
@@ -60,7 +73,8 @@ plan is incomplete. There is no "I'll plan as I go".
 
 Then proceed to **SOP-06** (draft → detail) for the build itself, running the
 size/position/symmetry/orientation quartet + `failure_scan` + seam close-ups per
-part. The plan's §5 is your part list; the plan's §4 is your watchlist.
+part. The plan's §6 is your part list (feature parts first); the plan's §5 gives
+each feature part's design + placement rule; the plan's §4 is your watchlist.
 
 Skip SOP-07 ONLY for an abstract/primitive blockout (tactical massing, a few
 boxes) that genuinely has no real-world referent — and say so explicitly.

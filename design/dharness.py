@@ -8,7 +8,9 @@ pair + the metric delta and decides if the principle is demonstrated.
 """
 import os, sys, json
 
-SKILL = r"C:\Users\Christian Correa\.claude\skills\blender-kit"
+# derive the skill root from __file__ (same pattern as the pass scripts) —
+# audit fix: the hardcoded per-user path broke any other user/clone.
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
 sys.path.insert(0, os.path.join(SKILL, "design"))
 
@@ -48,12 +50,26 @@ def run_pair(name, build_violating, build_adhering, cam_loc, cam_look=(0, 0, 0.5
         bpy.context.scene.camera = cam
         p = os.path.join(out_dir, "%s_%s.png" % (name, tag))
         info = render.render_still(p, engine=engine, samples=samples, resolution=res, log=log)
+        # audit fix: render_still can FAIL (engine=None, error set, file possibly
+        # never written). The old code called summary_for/indexed keys and died
+        # with a traceback; now the failure is reported per-scene and we continue.
+        if info.get("error") or not os.path.exists(p):
+            err = info.get("error") or "render output missing: %s" % p
+            results[tag] = {
+                "render": {k: info.get(k) for k in ("engine", "luminance", "error")},
+                "error": err,
+            }
+            continue
         paths.append(p)
         m = M.summary_for(p)
         results[tag] = {"render": {k: info[k] for k in ("engine", "luminance", "error")}, "metrics": m}
-    render.contact_sheet(paths, os.path.join(out_dir, "%s_pair.png" % name), log)
+    if len(paths) == 2:  # both scenes rendered successfully
+        render.contact_sheet(paths, os.path.join(out_dir, "%s_pair.png" % name), log)
+        results["pair"] = os.path.join(out_dir, "%s_pair.png" % name)
+        print("PAIR:", results["pair"])
+    else:
+        results["pair"] = None
+        print("PAIR: skipped (render failure — see per-scene error)")
     log.save()
-    results["pair"] = os.path.join(out_dir, "%s_pair.png" % name)
-    print("PAIR:", results["pair"])
     print("METRICS_JSON:", json.dumps(results))
     return results

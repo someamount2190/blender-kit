@@ -24,6 +24,8 @@ __all__ = [
     "inspect",
     "inspect_core",
     "debug",
+    "detail",
+    "human",
 ]
 
 __version__ = "0.1.0"

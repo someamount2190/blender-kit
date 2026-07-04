@@ -5,6 +5,10 @@ render, or NAMES a genuine tradeoff (when X wins, when Y wins) with render
 evidence. Never silently pick a side. If a conflict shows a Phase-1 principle was
 overstated, the correction is noted here and applied in DESIGN_PRINCIPLES.md.
 
+Note: the pair renders referenced below live in the local-only `_tmp/` directory,
+which is gitignored — on a fresh clone they are absent. Re-run the referenced
+conflict/pass script to regenerate them.
+
 Entry format:
 ```
 ### <Principle A> vs <Principle B>

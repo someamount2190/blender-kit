@@ -56,12 +56,18 @@ _SIGNATURES = [
     ),
     (
         "black_render",
-        re.compile(r"\blum(inance)?\s*=\s*0(\.0+)?\b|black (frame|render)", re.I),
+        # Audit fix: the old pattern `0(\.0+)?\b` backtracked to a bare "0" and
+        # matched EVERY lum=0.xxxx line (any value < 1.0) -> classifier cried
+        # "black frame" on virtually all logs. This matches only lum < ~0.01
+        # (0 / 0.0 / 0.00xx) plus render.py's explicit BLACK marker.
+        re.compile(r"\blum(inance)?\s*=\s*0(\.0(0\d*)?)?(?![\d.])"
+                   r"|render BLACK|black[ _](frame|render)", re.I),
         "Frame rendered black: no lights, no world lighting, or camera aimed "
         "away from geometry.",
         "Run blendkit.preflight.check() before rendering. Add lights "
         "(blendkit.light.three_point) and/or light.world_sky(); verify the "
-        "camera with preflight (it checks the aim cone).",
+        "camera with preflight (it checks the aim cone). Note render_still "
+        "now fails black frames itself (error='black_frame ...').",
     ),
     (
         "object_missing_from_render",
@@ -162,14 +168,19 @@ def consult_memory(log_text, skill_root=None):
 
 
 def _split_blocks(text):
-    """Split a markdown memory file into entry blocks (by '###'/'---' or table rows)."""
-    # Treat table rows and heading-delimited sections as blocks.
-    blocks = re.split(r"\n(?=### |\n---|\n## )", text)
+    """Split a markdown memory file into entry blocks (by '###'/'---' or table rows).
+
+    Audit fix: emit table rows only for blocks NOT already emitted whole —
+    previously every table row was returned in addition to its containing
+    block, so consult_memory reported duplicate hits."""
+    blocks = re.split(r"\n(?=### |\n---+\s*\n|\n## )", text)
     out = []
     for b in blocks:
-        for line in b.splitlines():
-            if line.strip().startswith("|") and line.count("|") >= 3:
-                out.append(line)
+        rows = [ln for ln in b.splitlines()
+                if ln.strip().startswith("|") and ln.count("|") >= 3]
+        if rows and len("\n".join(rows)) < len(b) * 0.8:
+            # mostly-prose block containing a table: index rows individually
+            out.extend(rows)
         out.append(b)
     return out
 
@@ -218,6 +229,9 @@ if __name__ == "__main__":
     root = None
     if "--skill-root" in args:
         i = args.index("--skill-root")
+        if i + 1 >= len(args):
+            print("usage: python debug.py <logfile> [--skill-root DIR]")
+            sys.exit(2)
         root = args[i + 1]
         args = args[:i] + args[i + 2:]
     if not args:

@@ -11,6 +11,37 @@ Input: a list of object dicts:
 All thresholds are in METERS and tunable.
 """
 
+import re as _re
+
+#: built-in ground/floor-plane name pattern: Ground, floor_01, GroundPlane...
+#: deliberately does NOT match FloorLamp or Foreground.
+_GROUND_PAT = _re.compile(r"^(ground|floor)(?:$|[ _.\-]|plane)", _re.IGNORECASE)
+
+
+def name_is_ignored(name, ignore=()):
+    """Shared ignore-name matcher (audit fix: unifies the exact-vs-substring
+    drift across camera framing, failure_scan, axis_alignment and
+    scene_report — the substring test silently exempted props like
+    'FloorLamp'/'Foreground'; the exact test missed 'GroundPlane').
+
+    True when `name` equals an `ignore` entry case-insensitively, or matches
+    the built-in ground-plane pattern."""
+    low = str(name).lower()
+    for n in ignore or ():
+        if low == str(n).lower():
+            return True
+    return bool(_GROUND_PAT.match(low))
+
+
+def _aabb_separation(a, b):
+    """Largest per-axis gap between two AABBs; 0 when they touch/overlap."""
+    sep = 0.0
+    for i in range(3):
+        g = max(b["bbox_min"][i] - a["bbox_max"][i],
+                a["bbox_min"][i] - b["bbox_max"][i])
+        sep = max(sep, g)
+    return sep
+
 
 def _dims(o):
     mn, mx = o["bbox_min"], o["bbox_max"]
@@ -72,14 +103,18 @@ def _xy_overlap(a, b, eps=1e-4):
 def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=()):
     """Objects whose underside floats above whatever supports them.
 
-    For each object A, the support height is the highest top (bbox_max.z) of any
-    other object B that overlaps A in XY and lies at-or-below A. If nothing is
-    under A, the support is `floor_z`. If A's bottom is more than `gap_tol`
-    above its support, A is floating.
+    An object is NOT floating when it touches/overlaps ANY other object within
+    `gap_tol` (full 3D AABB separation — audit fix: the old rule only accepted
+    supports whose top lay strictly BELOW A's underside, so a part correctly
+    EMBEDDED into its support per the kit's attach-by-overlap doctrine, or a
+    bracket attached sideways, was flagged floating with a bogus gap to the
+    floor). Otherwise the support is the highest top of any XY-overlapping
+    object below A, else `floor_z`, and A floats if its bottom exceeds that by
+    more than `gap_tol`.
 
     `floor_z` defaults to the lowest bbox_min.z across the scene (the ground).
-    `ignore` = names to skip as candidates (e.g. the ground/floor itself can be
-    reported but is usually the support, not floating).
+    `ignore` = names to skip from REPORTING (ground/floor names are skipped by
+    the built-in pattern; they still act as supports).
     """
     if not objects:
         return []
@@ -88,15 +123,21 @@ def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=()):
 
     out = []
     for a in objects:
-        if a["name"] in ignore:
+        if name_is_ignored(a["name"], ignore):
             continue
         a_bottom = a["bbox_min"][2]
+        attached = False
         support = floor_z
         for b in objects:
             if b is a or b["name"] == a["name"]:
                 continue
+            if _aabb_separation(a, b) <= gap_tol:
+                attached = True
+                break
             if b["bbox_max"][2] <= a_bottom + eps and _xy_overlap(a, b, eps):
                 support = max(support, b["bbox_max"][2])
+        if attached:
+            continue
         gap = a_bottom - support
         if gap > gap_tol:
             out.append({

@@ -6,6 +6,10 @@ it AND a metric discriminated.** No source → not a principle. Can't show it on
 render → discard it (log why in DESIGN_LOG.md). Same anti-poison rule as
 LEARNINGS.md: never record an unverified claim.
 
+Note: `demonstrated_by` renders live in the local-only `_tmp/` directory, which
+is gitignored — on a fresh clone they are absent. Re-run the referenced pass
+script to regenerate the evidence pair.
+
 Canon + license:
 - **C1** book.leveldesignbook.com — CC BY-NC-SA 4.0 (paraphrase, attribute, keep
   non-commercial; **flag every C1 entry if ever used commercially**).

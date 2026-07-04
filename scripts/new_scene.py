@@ -1,13 +1,19 @@
 """new_scene.py — template for a fresh scene that runs the MANDATORY LOOP.
 
 Copy this, edit the BLOCKOUT section, and run via:
-    scripts/run.sh scripts/new_scene.py
+    scripts/run.sh scripts/new_scene.py -- --plan _tmp/<slug>_plan.md
 or directly:
-    blender -b --python scripts/new_scene.py
+    blender -b --python scripts/new_scene.py -- --plan _tmp/<slug>_plan.md
 
 It performs: blockout (data API) -> materials -> lighting -> frame camera ->
-preflight (abort if garbage) -> canonical render -> inspect. It does NOT claim
+preflight (abort if garbage; runs the fail-closed DESIGN GATE when --plan is
+given) -> canonical render -> inspect + failure_scan. It does NOT claim
 success; it prints the inspect report + render paths for you to view and judge.
+
+Exit codes (audit fix — a failed build must not read as success): non-zero on
+preflight abort, render failure, a failing inspect report, or failure_scan
+failures. Representational builds MUST pass --plan (SOP-00/SOP-07); omitting
+it prints a loud DESIGN GATE SKIPPED warning.
 """
 
 import os
@@ -45,7 +51,23 @@ def blockout():
     return [ground, a, b]
 
 
+def _parse_args():
+    """Args after Blender's `--` separator (or plain argv under system python)."""
+    argv = sys.argv
+    args = argv[argv.index("--") + 1:] if "--" in argv else argv[1:]
+    plan = None
+    if "--plan" in args:
+        i = args.index("--plan")
+        if i + 1 < len(args):
+            plan = args[i + 1]
+        else:
+            print("usage: ... -- --plan <path/to/plan.md>")
+            sys.exit(2)
+    return plan
+
+
 def main():
+    plan_path = _parse_args()
     clear_scene()
     blockout()
 
@@ -56,21 +78,43 @@ def main():
     # camera (auto-framed to the whole scene)
     camera.frame_scene(direction=(1, -1.2, 0.6), make_active=True)
 
-    # GATE: preflight — abort before a slow render if the frame is garbage
-    pf = preflight.check()
+    # GATE: preflight — abort before a slow render if the frame is garbage.
+    # With --plan this also runs the fail-closed DESIGN GATE (SOP-07).
+    if plan_path is None:
+        print("WARNING: DESIGN GATE SKIPPED (no --plan given). Only OK for an "
+              "abstract/primitive blockout; representational builds MUST pass "
+              "--plan _tmp/<slug>_plan.md (SOP-00 Gate 6).")
+    pf = preflight.check(plan_path=plan_path)
     print(preflight.format_check(pf))
     if not pf["ok"]:
         print("PREFLIGHT_ABORT — fix the errors above before rendering.")
         return 1
 
-    # GATE: inspect spatial sanity
-    rep = bk_inspect.scene_report(print_it=True)
-
     # render canonical views (Eevee, Cycles-CPU auto-fallback)
     outs = render.canonical_views(OUT_DIR, samples=48, resolution=(640, 480))
+    render_errors = [k for k in ("persp", "front", "top")
+                     if outs[k].get("error") is not None]
     print("CONTACT_SHEET:", outs["contact_sheet"])
     print("RENDER_LOG:", outs["log"])
+
+    # GATE: inspect spatial sanity + failure scan (run on EVERY build).
+    # A representational build (--plan given) is ONE model and must be a single
+    # connected assembly; a plan-less abstract blockout is separate props on a
+    # stage, so connectivity is not required (per failure_scan's own contract).
+    rep = bk_inspect.scene_report(print_it=True)
+    scan = bk_inspect.failure_scan(require_connected=(plan_path is not None),
+                                   print_it=False)
+    print(bk_inspect.format_failures(scan))
+
     print("INSPECT_OK:", rep["ok"])
+    if render_errors:
+        print("RENDER_FAILED views: %s — %s" % (
+            render_errors, {k: outs[k].get("error") for k in render_errors}))
+        return 1
+    if not rep["ok"] or not scan["ok"]:
+        print("INSPECT_FAILED — fix the flags above (documented-intentional "
+              "flags need a references/ citation, SOP-00 Gate 9).")
+        return 1
     print("DONE — now VIEW the contact sheet and READ the inspect report. "
           "Do not report 'done' until it visually holds.")
     return 0

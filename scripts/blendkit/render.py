@@ -69,11 +69,21 @@ def _mean_luminance(filepath):
 
 
 def render_still(filepath, scene=None, engine="EEVEE", samples=64,
-                 resolution=(640, 480), log=None):
+                 resolution=(640, 480), log=None, black_thresh=0.004):
     """Render the active camera to `filepath`. Returns dict with engine used,
-    seconds, mean luminance, and whether a fallback happened."""
+    seconds, mean luminance, and whether a fallback happened.
+
+    Audit fix: a black frame is now treated as a FAILURE, as the module header
+    always promised — mean luminance below `black_thresh` advances to the next
+    engine, and if every engine produces black the result carries a non-None
+    `error` ("black_frame ...") so callers that gate on `error` notice. NOTE:
+    luminance includes the world background, so a black result usually means
+    no lights AND no world — a missing subject on a lit background still needs
+    the agent's eyes (see SOP-00 Gate 8)."""
     scene = scene or bpy.context.scene
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    d = os.path.dirname(filepath)
+    if d:
+        os.makedirs(d, exist_ok=True)
     scene.render.resolution_x, scene.render.resolution_y = resolution
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
@@ -91,6 +101,11 @@ def render_still(filepath, scene=None, engine="EEVEE", samples=64,
             bpy.ops.render.render(write_still=True)
             dt = time.time() - t0
             lum = _mean_luminance(filepath)
+            if lum < black_thresh:
+                last_err = "black_frame lum=%.4f on %s (no lights? camera aimed at nothing?)" % (lum, eng)
+                if log is not None:
+                    log.line("render BLACK on %s (lum=%.4f) -> trying fallback" % (eng, lum))
+                continue
             info = {"engine": eng, "seconds": round(dt, 2), "luminance": round(lum, 4),
                     "fallback": eng != engine, "path": filepath, "error": None}
             if log is not None:
@@ -103,7 +118,8 @@ def render_still(filepath, scene=None, engine="EEVEE", samples=64,
             if log is not None:
                 log.line("render FAILED on %s: %s" % (eng, e))
             continue
-    return {"engine": None, "error": str(last_err), "path": filepath, "fallback": True}
+    return {"engine": None, "error": str(last_err), "path": filepath,
+            "fallback": True, "luminance": 0.0}
 
 
 def contact_sheet(paths, out_path, log=None):
@@ -176,6 +192,13 @@ def canonical_views(out_dir, scene=None, basename="view", samples=64,
         log = RenderLog(os.path.join(out_dir, "render.log"))
     log.section("canonical_views engine=%s samples=%d res=%s" % (engine, samples, resolution))
 
+    # Audit fix: reuse/remove prior canonical cameras instead of accumulating
+    # persp_cam.001, front_cam.001, ... on every fix-and-re-render loop.
+    for nm in ("persp_cam", "front_cam", "top_cam"):
+        old = bpy.data.objects.get(nm)
+        if old is not None:
+            bpy.data.objects.remove(old, do_unlink=True)
+
     # Set resolution FIRST so the auto-framing cameras compute FOV/ortho_scale
     # against the real render aspect ratio (else the ortho top view clips).
     scene.render.resolution_x, scene.render.resolution_y = resolution
@@ -207,6 +230,71 @@ def canonical_views(out_dir, scene=None, basename="view", samples=64,
     sheet = contact_sheet(sheet_paths, os.path.join(out_dir, basename + "_contact.png"), log)
     outputs["contact_sheet"] = sheet
 
+    if owns_log:
+        log.save()
+    outputs["log"] = log.path
+    return outputs
+
+
+def detail_views(parts, out_dir, scene=None, basename="detail", samples=64,
+                 resolution=(1280, 960), engine="EEVEE", log=None,
+                 direction=(1.0, -1.0, 0.7)):
+    """Per-feature-part close-up render loop (intricacy push #1).
+
+    `parts` = list of part specs: an object name, (label, [names...]) for a
+    group framed together, (label, {"bbox": ((x0,y0,z0),(x1,y1,z1))}) to
+    frame an explicit world-space REGION (a groove, a seam), or a 3-tuple
+    (label, names_or_bbox, direction) to override the camera direction for
+    that ONE view (armor engineer-pass lesson: lapped plates hang on
+    side-facing surfaces — a single global direction can miss every feature).
+    Each part gets its own high-res framed render via camera.frame_object,
+    then everything is stitched into one detail contact sheet. Judge each
+    part INDIVIDUALLY — a 640px whole-model sheet cannot show whether a bolt
+    ring or a panel groove actually reads.
+
+    Returns {"<label>": render_info..., "contact_sheet": path|None, "log": path}.
+    Any per-part error is carried in that part's info dict — gate on it."""
+    scene = scene or bpy.context.scene
+    os.makedirs(out_dir, exist_ok=True)
+    owns_log = log is None
+    if owns_log:
+        log = RenderLog(os.path.join(out_dir, "detail_render.log"))
+    log.section("detail_views engine=%s samples=%d res=%s parts=%d"
+                % (engine, samples, resolution, len(parts)))
+
+    scene.render.resolution_x, scene.render.resolution_y = resolution
+    outputs = {}
+    for spec in parts:
+        view_dir = direction
+        if isinstance(spec, (tuple, list)) and len(spec) == 3 \
+                and isinstance(spec[0], str):
+            label, names, view_dir = spec[0], spec[1], spec[2]
+        elif isinstance(spec, (tuple, list)) and len(spec) == 2 \
+                and isinstance(spec[0], str):
+            label, names = spec[0], spec[1]
+        else:
+            label, names = str(spec), spec
+        try:
+            if isinstance(names, dict) and "bbox" in names:
+                cam = bk_camera.frame_object(scene=scene, direction=view_dir,
+                                             name="detail_cam", make_active=True,
+                                             bbox=names["bbox"])
+            else:
+                cam = bk_camera.frame_object(names, scene=scene, direction=view_dir,
+                                             name="detail_cam", make_active=True)
+            scene.camera = cam
+            p = os.path.join(out_dir, "%s_%s.png" % (basename, label))
+            outputs[label] = render_still(p, scene, engine, samples, resolution, log)
+        except Exception as e:
+            outputs[label] = {"engine": None, "error": str(e), "path": None,
+                              "fallback": False, "luminance": 0.0}
+            log.line("detail %s FAILED: %s" % (label, e))
+
+    good = [outputs[k]["path"] for k in outputs
+            if outputs[k].get("error") is None and outputs[k].get("path")]
+    sheet = contact_sheet(good, os.path.join(out_dir, basename + "_contact.png"),
+                          log) if good else None
+    outputs["contact_sheet"] = sheet
     if owns_log:
         log.save()
     outputs["log"] = log.path

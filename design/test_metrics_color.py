@@ -11,6 +11,10 @@ Fixtures encode the human overrides the reviewer already adjudicated:
   - flat/muddy, no void tag -> still scores low (distinguishable from the above)
 """
 import os, sys
+# metric reasoning strings contain ΔE etc.; on Windows the system-python console
+# defaults to cp1252 and printing them raises UnicodeEncodeError — force utf-8.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import metrics as M
@@ -207,4 +211,105 @@ withreg = M.summary(*halves((0.2, 0.35, 0.85), (0.9, 0.45, 0.12)))
 check("summary(img, regions=...) adds new keys",
       "color_identity" in withreg and "value_entropy_intent" in withreg)
 
+
+# ============================================================================
+# BASE LUMINANCE METRICS (audit fix: previously untested). Fixtures are arrays
+# in the same convention as load_png output: sRGB, HxWx3, row 0 = TOP.
+# ============================================================================
+
+def gray(v, h=H, w=W):
+    return np.full((h, w, 3), v, dtype=np.float32)
+
+
+# ---- balance ---------------------------------------------------------------
+b = M.balance(gray(0.0))
+check("balance: black frame is degenerate (dx=dy=0)",
+      b.get("degenerate") is True and b["dx"] == 0.0 and b["dy"] == 0.0
+      and b["offset"] == 0.0, str(b))
+
+img = gray(0.0)
+img[80:120, 20:60] = 1.0          # bright square LEFT of center, vertically centered
+b = M.balance(img)
+check("balance: bright square left-of-center -> dx < 0",
+      "degenerate" not in b and b["dx"] < -0.3, "dx=%.3f" % b["dx"])
+
+img = gray(0.0)
+img[10:50, 80:120] = 1.0          # bright square in the TOP half (row 0 = top)
+b = M.balance(img)
+# sign convention (from balance(): cy = luminance-weighted mean ROW index,
+# dy = (cy - center)/center; rows count down from the top) -> top-heavy = dy < 0
+check("balance: bright square in TOP half -> dy < 0",
+      "degenerate" not in b and b["dy"] < -0.3, "dy=%.3f" % b["dy"])
+
+# ---- symmetry --------------------------------------------------------------
+grad = np.tile(np.linspace(0.1, 0.4, W // 2, dtype=np.float32), (H, 1))
+img = np.zeros((H, W, 3), dtype=np.float32)
+img[:, :W // 2] = grad[..., None]
+img[:, W // 2:] = grad[:, ::-1][..., None]      # exact mirror
+check("symmetry: mirror-identical textured halves ~1.0",
+      M.symmetry(img) >= 0.99, "sym=%.3f" % M.symmetry(img))
+
+img2 = img.copy()
+img2[:, W // 2:] *= 2.0                          # same structure, right half 2x brighter
+s = M.symmetry(img2)
+check("symmetry: right half 2x brighter is capped by fairness (<= 0.55, fails 0.95 gate)",
+      s <= 0.55 and s < 0.95, "sym=%.3f" % s)
+
+check("symmetry: uniform frame scores 1.0", M.symmetry(gray(0.5)) == 1.0,
+      "sym=%.3f" % M.symmetry(gray(0.5)))
+
+img3 = np.zeros((H, W, 3), dtype=np.float32)
+img3[:, :W // 2] = grad[..., None]               # left textured
+img3[:, W // 2:] = float(grad.mean())            # right flat (same mean)
+check("symmetry: textured-vs-flat halves score low (< 0.5)",
+      M.symmetry(img3) < 0.5, "sym=%.3f" % M.symmetry(img3))
+
+# ---- value_entropy ---------------------------------------------------------
+check("value_entropy: uniform image -> 0.0", M.value_entropy(gray(0.5)) == 0.0)
+img = gray(0.2)
+img[:, W // 2:] = 0.8                            # two equal value groups
+e = M.value_entropy(img)
+check("value_entropy: two equal value groups ~1.0 bit", abs(e - 1.0) < 0.01,
+      "entropy=%.3f" % e)
+
+# ---- edge_density ----------------------------------------------------------
+check("edge_density: uniform image -> 0.0", M.edge_density(gray(0.5)) == 0.0)
+img = gray(0.0)
+img[:, W // 2:] = 1.0                            # hard vertical step
+check("edge_density: hard vertical step > 0", M.edge_density(img) > 0.0,
+      "density=%.4f" % M.edge_density(img))
+
+# ---- focal_strength --------------------------------------------------------
+img = gray(0.3, 240, 240)                        # 240/12 = 20 px cells
+# high-variance checker inside the cell at grid col 10, grid row 1 (top-right)
+img[20:40, 200:220] = 0.0
+img[20:40:2, 200:220:2] = 1.0
+f = M.focal_strength(img)
+check("focal_strength: one high-variance cell -> focal_ratio > 3",
+      f["focal_ratio"] > 3, "ratio=%.2f" % f["focal_ratio"])
+check("focal_strength: focal_xy points at the top-right quadrant",
+      f["focal_xy"][0] > 0.5 and f["focal_xy"][1] < 0.5, str(f["focal_xy"]))
+
+# non-divisible size (421x381, neither divisible by 12): must run without error
+# AND cover the remainder columns the old h//grid slicing dropped — a bright
+# patch entirely inside the last 8 columns must still be found.
+img = gray(0.3, 421, 381)
+img[100:140, 373:381] = 0.0
+img[100:140:2, 373:381:2] = 1.0
+f = M.focal_strength(img)
+check("focal_strength: 421x381 remainder columns covered (focal in last 8 cols found)",
+      f["focal_ratio"] > 3 and f["focal_xy"][0] > 0.9,
+      "ratio=%.2f xy=%s" % (f["focal_ratio"], f["focal_xy"]))
+
+# ---- contrast --------------------------------------------------------------
+check("contrast: uniform -> 0", M.contrast(gray(0.5)) == 0.0)
+img = gray(0.0)
+img[:, W // 2:] = 1.0
+check("contrast: half black / half white ~0.5", abs(M.contrast(img) - 0.5) < 0.01,
+      "contrast=%.4f" % M.contrast(img))
+
+
 print("\n" + ("ALL_TESTS_PASSED" if not FAILS else "FAILURES: " + ", ".join(FAILS)))
+if FAILS:
+    # audit fix: rc-checking callers used to see green on failure (print-only)
+    sys.exit(1)

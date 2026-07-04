@@ -9,3 +9,4 @@ snapshots/
 
 # keep the learning system + code tracked (LEARNINGS.md, references/, scripts/,
 # sops/, SKILL.md are intentionally NOT ignored)
+assets/mpfb_packs/

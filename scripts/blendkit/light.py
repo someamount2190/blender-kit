@@ -30,23 +30,35 @@ def sun(name="Sun", energy=4.0, angle_deg=(50, 0, 30), collection=None):
 
 
 def three_point(target=(0, 0, 0), distance=8.0, height=4.0,
-                key_energy=1000.0, fill_energy=300.0, rim_energy=600.0,
+                key_energy=None, fill_energy=None, rim_energy=None,
                 collection=None):
-    """Classic key/fill/rim rig aimed at `target`. Energies are for AREA lights
-    (watts); scale with scene size. Returns dict of the three light objects.
+    """Classic key/fill/rim rig aimed at `target`. Returns dict of the three
+    light objects. `target` may be a 3-tuple or a bpy object.
 
-    `target` may be a 3-tuple or a bpy object.
-    """
+    Energies default to AUTO-SCALED by (distance/8)^2 from the 1000/300/600 W
+    baseline (Gate-9.7 fix: the fixed 1000 W baseline was calibrated for ~8 m
+    scenes — at prop scale, distance ~2, it was ~13x overexposed, washing
+    metals to white and killing contact shadows). The softbox size scales with
+    distance too, so close rigs still cast readable shadows. Pass explicit
+    energies to override the auto-scaling."""
     if hasattr(target, "matrix_world"):
         ctr = target.matrix_world.to_translation()
     else:
         ctr = mathutils.Vector(target)
 
+    s = (max(distance, 0.1) / 8.0) ** 2
+    if key_energy is None:
+        key_energy = 1000.0 * s
+    if fill_energy is None:
+        fill_energy = 300.0 * s
+    if rim_energy is None:
+        rim_energy = 600.0 * s
+
     def area(name, offset, energy):
         ob = _add_light(name, "AREA", energy,
                         (ctr.x + offset[0], ctr.y + offset[1], ctr.z + offset[2]),
                         collection)
-        ob.data.size = 3.0
+        ob.data.size = max(3.0 * (distance / 8.0), 0.25)
         transform.look_at(ob, ctr)
         return ob
 

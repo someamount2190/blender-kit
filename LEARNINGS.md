@@ -7,6 +7,10 @@ a guess; an unverified "fix" poisons the catalog. Dedupe by `error_signature`
 refine the existing entry). Promote durable, general lessons into
 `references/bpy_gotchas.md`.
 
+Note: `verified_by` renders live in the local-only `_tmp/` directory, which is
+gitignored — on a fresh clone they are absent. Re-run the referenced pass/build
+script to regenerate the evidence.
+
 Entry format:
 ```
 ### <error_signature>

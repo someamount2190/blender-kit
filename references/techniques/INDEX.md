@@ -10,3 +10,6 @@ One line per technique; open the linked file for the detail.
 - [per-face-material-by-height](per-face-material-by-height.md) — assign paint bands (e.g. ship red/boot/grey) by face center z -> waterline banding on ONE mesh, no splitting
 - [flattened-facial-plane](flattened-facial-plane.md) — flatten the front of an ovoid toward a plane so FLAT decals/features (anime eyes, a clock face, a screen) lie on it instead of protruding off the curve
 - [screen-ui-decals](screen-ui-decals.md) — a readable UI/screen = flat EMISSIVE decal layers stacked just in front of the glass at a known plane; one signature element sells it
+- [boolean-bevel-greeble-detail](boolean-bevel-greeble-detail.md) — hard-surface detail: panel grooves, embedded greebles, bolt rings, sharp-edge bevels
+- [per-part-detail-verification](per-part-detail-verification.md) — verifying small features: per-part close-up renders + per-part topology gate
+- [photoreal-human-mpfb](photoreal-human-mpfb.md) — photoreal human/face/character: MPFB generate + CC0 assets + HDRI + Cycles SSS (SOP-08)

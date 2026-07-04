@@ -28,7 +28,9 @@ def _common():
 
 
 def _cover(name, x, y, cm):
-    c = build.add_box(name, (1.6, 1.6, 2.4), (x, y, 1.2))
+    # layout constants must match pass7/conflict2 — audit finding: drifted
+    # copies invalidated the 'same arena' comparison (cover 2.6, ortho_scale 20)
+    c = build.add_box(name, (1.6, 1.6, 2.6), (x, y, 1.3))
     material.assign(c, cm)
 
 
@@ -60,4 +62,4 @@ def adhere():
 
 if __name__ == "__main__":
     run_pair("conflict2", violate, adhere, cam_loc=(0, 0, 22), cam_look=(0, 0, 0),
-             ortho=True, ortho_scale=22)
+             ortho=True, ortho_scale=20)

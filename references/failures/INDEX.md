@@ -13,8 +13,9 @@ One line per failure; open the linked file for the detail.
 - [box-ring-checkerboard](box-ring-checkerboard.md) — approximating a smooth ring/torus with N rotated boxes makes a chaotic checkerboard; invert to solid-face + recessed windows
 - [procedural-texture-scale-vs-object-size](procedural-texture-scale-vs-object-size.md) — a procedural texture tuned for a big object reads as smooth/featureless on a small one — scale the texture to the object
 - [waterline-floor-false-positive](waterline-floor-false-positive.md) — failure_scan below_ground flags a ship hull (keel under z=0); the 'floor' of a floating object is its KEEL, not the waterline
-- [eyeballed-ratios-despite-reference](eyeballed-ratios-despite-reference.md) — (no hook)
+- [eyeballed-ratios-despite-reference](eyeballed-ratios-despite-reference.md) — had a scaled ortho reference AND check_ratios, still sized parts from prior/eyeball -> model 'reads right but feels off' (barrels 1.9x too long); MEASURE spans off the image and run check_ratios — alignment != ratio
 - [rotated-primitive-scale-axis](rotated-primitive-scale-axis.md) — scaling a rotated primitive on the wrong LOCAL axis (object scale is pre-rotation) -> wildly wrong shape; here flat discs became 1.0-tall strips
 - [features-on-far-side-from-camera](features-on-far-side-from-camera.md) — built the face on +Y but cameras sat on -Y -> every 'front' shot was the BACK of the head; isolate the part to diagnose
-- [skipped-design-phase](skipped-design-phase.md) — (no hook)
-- [feature-parts-as-afterthought-blobs](feature-parts-as-afterthought-blobs.md) — (no hook)
+- [skipped-design-phase](skipped-design-phase.md) — tempted to jump straight to geometry with only proportions researched ('I know what it looks like') -> broken anime head; research the HOW + failure modes and fill the BUILD PLAN first — design_gate/preflight now block
+- [feature-parts-as-afterthought-blobs](feature-parts-as-afterthought-blobs.md) — the body/hull eats the design budget while the identity parts (island, aircraft, turret) ship as scattered single-primitive blobs; design feature parts FIRST (plan §5) + place them by a stated rule (check_placement/check_clearance)
+- [gap-fixed-by-stretching-connector](gap-fixed-by-stretching-connector.md) — closing a vertical gap by stretching the connecting part = giraffe neck / stilt read

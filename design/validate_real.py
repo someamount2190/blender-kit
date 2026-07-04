@@ -76,3 +76,6 @@ if not ok1:
 if not ok2:
     FAILS.append("violate")
 print("\n" + ("REAL_VALIDATION_PASSED" if not FAILS else "FAILURES: " + ",".join(FAILS)))
+if FAILS:
+    # audit fix: rc-checking callers used to see green on failure (print-only)
+    sys.exit(1)

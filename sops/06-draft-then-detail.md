@@ -40,23 +40,33 @@ Treat the part like its own mini-build, running the SAME checks:
    - **Alignments** — which axes this part must line up on vs other parts (sights
      share the centreline Y; the barrel group is coaxial; a mag is centred under
      the receiver). Record them; verify with `inspect.check_alignment`.
-2. **Rebuild** that part with detail geometry (bmesh / extra primitives),
-   REPLACING its draft primitive. Keep it CONNECTED to its neighbours and on its
-   axis if the sub-assembly is symmetric.
+2. **Rebuild** that part with detail geometry (bmesh / extra primitives /
+   `blendkit.detail` one-liners: `panel_groove`, `boolean_cut`, `bevel_sharp`,
+   `greeble_region`, `bolt_ring` — see
+   `references/techniques/boolean-bevel-greeble-detail`), REPLACING its draft
+   primitive. Keep it CONNECTED to its neighbours (embed-attachment overlaps
+   are the documented-intentional kind — cite the technique entry at Gate 9)
+   and on its axis if the sub-assembly is symmetric. Bevel LAST so boolean
+   edges get caught.
 3. **Render a TIGHT CLOSE-UP FRAMED ON THE SEAM** — the actual joint/connection
    to its neighbour (muzzle, sight base, where two parts meet), NOT a wide/hero
-   shot. AND re-render the whole. **RULE: look at the SEAMS, not the silhouette.**
-   A green `failure_scan` is "no detected failure", NOT "correct" — the checks
-   have blind spots (AABB connectivity); the eye on the close-up is the backstop.
-   (This is how a detached suppressor + a sight void once shipped — see
+   shot. `render.detail_views([(label, [part names]), ...], out_dir)` mechanizes
+   this: one framed high-res close-up per feature part plus a detail contact
+   sheet (`camera.frame_object` under the hood). AND re-render the whole.
+   **RULE: look at the SEAMS, not the silhouette.** A green `failure_scan` is
+   "no detected failure", NOT "correct" — the checks have blind spots (AABB
+   connectivity); the eye on the close-up is the backstop. (This is how a
+   detached suppressor + a sight void once shipped — see
    `references/failures/trusting-the-scan-over-the-eye`.)
 4. **Check the part**: `failure_scan` (ONE connected component — no detached
-   island; not below ground), `topology_report` (de-ngon: `clean=True` /
-   `build.cleanup`), and the SIZE/POSITION/ORIENTATION trio vs neighbours —
-   `check_ratios` (size) + `check_placement` (station/position) +
-   `check_alignment` (symmetry) + `check_angles` (barrel elevation, funnel/mast
-   rake, facing) — then VIEW the seam close-up. Run all four: alignment can be
-   perfect while a part is mis-sized, mis-placed, or mis-angled.
+   island; not below ground), `inspect.topology_gate([part names])` (PER-PART
+   n-gon/doubles verdicts — whole-scene totals hide which part is dirty; clean
+   with `clean=True` / `build.cleanup`), and the SIZE/POSITION/ORIENTATION trio
+   vs neighbours — `check_ratios` (size) + `check_placement` (station/position)
+   + `check_alignment` (symmetry) + `check_angles` (barrel elevation,
+   funnel/mast rake, facing) — then VIEW the seam close-up. Run all four:
+   alignment can be perfect while a part is mis-sized, mis-placed, or
+   mis-angled.
 5. **Record** the part's detail learning (object file) once a render verified it.
 - **PASS (per part):** reads up close, stays connected (one component), clean
   topology, correct ratios + alignments, seam verified by eye, doesn't break the
@@ -66,12 +76,25 @@ Treat the part like its own mini-build, running the SAME checks:
 - After the priority parts are detailed, render the whole body again (hero +
   canonical) and run the full ship gate (`failure_scan`, `topology_report`,
   `axis_alignment` for symmetric assemblies). VIEW it whole.
+- Then run the FINAL HARSH CRITIQUE + fix pass (SOP-00 Gate 9.7): attack the
+  passing build — >=3 concrete render-visible defects, fix the fix-now items,
+  re-render; accepted defects listed in the report. Detail builds especially:
+  procedurally perfect spacing/rotation reads CNC-made, not crafted — vary it.
 - **PASS:** detailed parts read individually AND the whole still holds together;
-  all checks clean. Report the draft→detail arc (before/after).
+  all checks clean; one critique round clean. Report the draft→detail arc
+  (before/after) including the critique.
 
 Notes
 - A detail pass must not regress the body: if detailing a part pushes it
   below-ground, off-axis, or disconnected, the same checks catch it — fix before
   moving on.
-- Boolean cuts aren't available; suggest slots/holes with thin recessed geometry,
-  hollow tubes (open muzzle), or small added primitives — enough to read.
+- When a check or critique flags a part you built, the FIX must be
+  reference-grounded (SOP-00 Gate 9.7 rule): fetch+VIEW an image of the real
+  part AND write its dimensions/ratios into the plan before editing geometry.
+  Junction fixes especially need the joint's canonical numbers — width ratios
+  and overlap direction, not just gap closure
+  (`references/failures/gap-fixed-by-stretching-connector`).
+- Boolean cuts ARE available: `blendkit.detail.boolean_cut` / `panel_groove`
+  (headless-safe, `clean=True` re-quads the cut faces). Use them for real slots,
+  grooves, recesses and vents instead of faking with thin geometry — and run
+  `inspect.topology_gate` on the cut part afterwards.

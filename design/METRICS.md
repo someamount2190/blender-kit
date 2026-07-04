@@ -36,7 +36,9 @@ Are opposing sides visually distinct by COLOUR, including for colourblind player
 flat light, and that low score is ambiguous):**
 - `as_rendered_delta_e` — from the **median** of the lit frame = what the player sees.
 - `palette_delta_e` — from a **lighting-robust** representative: the median of
-  `albedo_img` if supplied (true unlit base colour, from `regions.render_albedo`),
+  `albedo_img` if supplied (true unlit base colour, from `regions.render_albedo`,
+  which renders under `view_transform='Standard'` so the base colour is not
+  tonemapped/desaturated by AgX/Filmic — audit fix),
   else a **chroma-robust** representative (median of pixels whose chroma ≥
   `chroma_recover_frac` of the region's peak — works even when the surviving-chroma
   minority is tiny, unlike a fixed percentile).
@@ -137,4 +139,27 @@ relevance, "is the route fun") — no still-frame metric reaches those; no stubs
 - Lighting desaturation no longer punts to the eye: the `palette_delta_e` vs
   `as_rendered_delta_e` split + `diagnosis` name whether a low score is a palette
   problem or a lighting problem. The albedo pass (`regions.render_albedo`) is
-  ground truth; the chroma-robust proxy gets most of the way with no extra render.
+  ground truth — it renders under `view_transform='Standard'` (exposure 0,
+  gamma 1), so it is genuinely the unlit base colour, untouched by the scene's
+  colour management; the chroma-robust proxy gets most of the way with no extra
+  render.
+
+## Threshold provenance (audit)
+All luminance-metric thresholds (`edge_density` 0.08 edge cut, `mean_luminance` /
+`contrast` / `value_entropy` targets) and the `target_map.py` scoring constants
+were calibrated BEFORE the colour-domain fix: `load_png` used to return bpy's
+scene-linear pixels while the contract said sRGB, so production renders were
+effectively double-linearized when these numbers were tuned. The sRGB contract is
+now actually enforced in `load_png` (linear→sRGB encode on load), which shifts
+every luminance-derived value on real renders — **re-validate the numeric
+thresholds against fresh renders on next use** before trusting a pass/fail near a
+line. Two metric semantics also changed per the audit:
+- `symmetry` is now `min(structural_correlation, brightness_fairness)` — a
+  mirror-identical frame with one half uniformly brighter no longer scores 1.0
+  (it is capped by the per-half mean-luminance ratio, so a 2x-brighter half
+  scores ~0.5 and fails the ≥0.95 fairness gate); a fully uniform frame now
+  scores 1.0 (was 0.5).
+- `balance` returns `{"dx": 0, "dy": 0, "offset": 0, "degenerate": true}` on a
+  black/near-black frame (mean luminance < 0.005) instead of reporting the
+  top-left corner as maximal imbalance — do not chase balance numbers on a
+  degenerate frame.

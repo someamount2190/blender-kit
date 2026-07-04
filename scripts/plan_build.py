@@ -34,8 +34,9 @@ def main():
 
     path = plan.scaffold(a.name, a.out, overwrite=a.overwrite)
     print("BUILD PLAN scaffolded -> %s" % path)
-    print("Fill sections 1-5 (WHAT / VISUAL / HOW / FAILURES / DECOMPOSE) BEFORE any")
-    print("geometry. Re-check with:  python scripts/plan_build.py %r --check" % a.name)
+    print("Fill sections 1-6 (WHAT / VISUAL / HOW / FAILURES / FEATURE PARTS /")
+    print("DECOMPOSE) BEFORE any geometry. Re-check with:"
+          "  python scripts/plan_build.py %r --check" % a.name)
     print("HOW (section 3) and FAILURES (section 4) are the steps most often skipped"
           " — do not.")
     return 0

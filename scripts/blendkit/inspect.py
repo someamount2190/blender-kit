@@ -64,7 +64,9 @@ def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
 
     `ignore_degenerate` drops intentionally-flat objects (a floor plane is
     legitimately zero-thickness) from the degenerate list so they don't read as
-    errors. inspect_core itself stays general and flags everything.
+    errors. Matching goes through inspect_core.name_is_ignored (case-insensitive
+    exact match + the built-in ground/floor-plane pattern). inspect_core itself
+    stays general and flags everything.
     """
     objects = collect(scene)
     report = inspect_core.scene_report(
@@ -72,8 +74,9 @@ def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
         ignore_floating=ignore_floating,
     )
     if ignore_degenerate:
-        ig = set(ignore_degenerate)
-        report["degenerate"] = [d for d in report["degenerate"] if d["name"] not in ig]
+        report["degenerate"] = [
+            d for d in report["degenerate"]
+            if not inspect_core.name_is_ignored(d["name"], ignore_degenerate)]
         report["ok"] = not (report["overlaps"] or report["floating"] or report["degenerate"])
     if print_it:
         print(inspect_core.format_report(report))
@@ -109,6 +112,10 @@ def topology_report(scene=None, only_meshes=True, include_hidden=True,
     count as non-manifold — expected). Same 'measure and surface it' ethos as the
     spatial report. `ok` is True when no object has n-gons or double verts.
 
+    Non-manifold edges are counted on the mesh AS-IS (`nonmanifold_edges`);
+    `nonmanifold_after_merge` re-counts after a remove_doubles pass on a temp
+    bmesh, showing what a cleanup would leave (doubles often fake open edges).
+
     These matter for SUBDIVISION / ANIMATION / EXPORT, not for still-render
     blockouts. Clean a flagged mesh with build.cleanup(obj) or build's clean=True."""
     scene = scene or bpy.context.scene
@@ -132,13 +139,17 @@ def topology_report(scene=None, only_meshes=True, include_hidden=True,
         bm = bmesh.new()
         bm.from_mesh(me)
         before = len(bm.verts)
+        # count non-manifold BEFORE remove_doubles: the report must describe
+        # the mesh as it IS, not a hypothetical cleaned copy
+        nonman = sum(1 for e in bm.edges if not e.is_manifold)
         bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=merge_dist)
         doubles = before - len(bm.verts)
-        nonman = sum(1 for e in bm.edges if not e.is_manifold)
+        nonman_after = sum(1 for e in bm.edges if not e.is_manifold)
         bm.free()
         rec = {"name": obj.name, "faces": quads + tris + ngons, "quads": quads,
                "tris": tris, "ngons": ngons, "doubles": doubles,
-               "nonmanifold_edges": nonman}
+               "nonmanifold_edges": nonman,
+               "nonmanifold_after_merge": nonman_after}
         objs.append(rec)
         tot["quads"] += quads
         tot["tris"] += tris
@@ -173,6 +184,47 @@ def format_topology(report):
         lines.append("  -> clean with build.cleanup(obj) or build's clean=True "
                      "(only needed for subdiv/animation/export).")
     return "\n".join(lines)
+
+
+def topology_gate(part_names=None, scene=None, allow_nonmanifold=True,
+                  print_it=True):
+    """PER-PART mesh-hygiene gate for feature parts (intricacy push #3).
+
+    Whole-scene topology totals hide which PART is dirty; this filters
+    topology_report to `part_names` (the plan §5 feature parts; None = every
+    mesh) and fails per part on n-gons or double verts — the two defects that
+    break bevels, subdivision and export on exactly the small parts detail
+    work adds. Non-manifold edges are reported but tolerated by default
+    (open-plane parts are legitimate); pass allow_nonmanifold=False for
+    watertight requirements.
+
+    Returns {"parts": [...records...], "bad": [names], "ok": bool}."""
+    rep = topology_report(scene=scene, print_it=False)
+    wanted = None if part_names is None else set(part_names)
+    parts = [o for o in rep["objects"]
+             if wanted is None or o["name"] in wanted]
+    missing = [] if wanted is None else sorted(wanted - {o["name"] for o in parts})
+    bad = [o["name"] for o in parts
+           if o["ngons"] or o["doubles"]
+           or (not allow_nonmanifold and o["nonmanifold_edges"])]
+    out = {"parts": parts, "bad": bad, "missing": missing,
+           "ok": not bad and not missing}
+    if print_it:
+        lines = ["=== TOPOLOGY GATE (%d part%s): %s ===" % (
+            len(parts), "" if len(parts) == 1 else "s",
+            "PASS" if out["ok"] else "FAIL")]
+        for o in parts:
+            flag = " <-FAIL" if o["name"] in bad else ""
+            lines.append("  %-16s ngon=%-3d doubles=%-3d nonmanifold=%d%s"
+                         % (o["name"], o["ngons"], o["doubles"],
+                            o["nonmanifold_edges"], flag))
+        if missing:
+            lines.append("  MISSING parts (no such mesh): %s" % ", ".join(missing))
+        if bad:
+            lines.append("  -> clean with build.cleanup(obj); boolean_cut(clean=True) "
+                         "already re-quads cut faces")
+        print("\n".join(lines))
+    return out
 
 
 # --- failure scan ---------------------------------------------------------
@@ -214,7 +266,7 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.003,
     for obj in scene.objects:
         if obj.type != "MESH" or obj.hide_render:
             continue
-        if any(n in obj.name for n in ignore):
+        if inspect_core.name_is_ignored(obj.name, ignore):
             continue
         mn, mx = world_aabb(obj)
         objs.append({"name": obj.name, "min": mn, "max": mx, "obj": obj})
@@ -315,7 +367,7 @@ def axis_alignment(scene=None, long_axis="Y", tol=0.006, ignore=("Ground", "Floo
     for obj in scene.objects:
         if obj.type != "MESH" or obj.hide_render:
             continue
-        if any(n in obj.name for n in ignore):
+        if inspect_core.name_is_ignored(obj.name, ignore):
             continue
         mn, mx = world_aabb(obj)
         center = [(mn[k] + mx[k]) / 2.0 for k in range(3)]
@@ -618,12 +670,23 @@ def check_clearance(scene=None, specs=None, print_it=True):
             if not any(obj.name.startswith(p) for p in prefixes):
                 continue
             mn, mx = world_aabb(obj)
-            px, py = (mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0
-            r = 0.5 * max(mx[0] - mn[0], mx[1] - mn[1])      # footprint radius
-            dx, dy = px - cx, py - cy
-            lx = dx * ca - dy * sa                            # into zone-local frame
-            ly = dx * sa + dy * ca
-            if abs(lx) < hx + r and abs(ly) < hy + r:
+            # test the part's 4 AABB corners in the zone-local frame (a
+            # circumscribed circle false-positives long thin parts by up to
+            # half their length)
+            hit = False
+            for px, py in ((mn[0], mn[1]), (mn[0], mx[1]),
+                           (mx[0], mn[1]), (mx[0], mx[1])):
+                dx, dy = px - cx, py - cy
+                lx = dx * ca - dy * sa                        # into zone-local frame
+                ly = dx * sa + dy * ca
+                if abs(lx) < hx and abs(ly) < hy:
+                    hit = True
+                    break
+            # corners alone miss a part whose footprint swallows the zone;
+            # the zone centre inside the part's AABB catches that case
+            if not hit and mn[0] <= cx <= mx[0] and mn[1] <= cy <= mx[1]:
+                hit = True
+            if hit:
                 intruders.append(obj.name)
         ok = not intruders
         results.append({"label": label, "intruders": intruders, "ok": ok})
