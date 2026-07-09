@@ -100,7 +100,44 @@ def _xy_overlap(a, b, eps=1e-4):
     return ox > eps and oy > eps
 
 
-def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=()):
+def _aabb_volume(o):
+    d = _dims(o)
+    return max(d[0], 1e-9) * max(d[1], 1e-9) * max(d[2], 1e-9)
+
+
+def _contains(big, small, slack=1e-6):
+    return all(big["bbox_min"][i] - slack <= small["bbox_min"][i] and
+               small["bbox_max"][i] <= big["bbox_max"][i] + slack
+               for i in range(3))
+
+
+def _sample_min_dist(a, b):
+    """Min point-to-point distance between the objects' vertex subsamples
+    (None when either lacks samples). O(n*m) on <=48-point subsamples."""
+    sa, sb = a.get("samples"), b.get("samples")
+    if not sa or not sb:
+        return None
+    best = None
+    for pa in sa:
+        for pb in sb:
+            d = ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 +
+                 (pa[2] - pb[2]) ** 2) ** 0.5
+            if best is None or d < best:
+                best = d
+    return best
+
+
+#: An AABB contact only counts as attachment WITHOUT verification when the
+#: partner is not vastly larger. The Andrada porthole bug (2026-07-05,
+#: disclosed): a part orphaned 1.8 m inside the hull's whole-ship AABB read
+#: as "attached" because AABB separation to a huge concave object is
+#: meaningless. Above this volume ratio + full containment, attachment must
+#: be verified by vertex samples (or is reported in coarse_attachments).
+COARSE_VOLUME_RATIO = 50.0
+
+
+def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=(),
+                  coarse_out=None):
     """Objects whose underside floats above whatever supports them.
 
     An object is NOT floating when it touches/overlaps ANY other object within
@@ -132,6 +169,21 @@ def find_floating(objects, floor_z=None, gap_tol=1e-3, eps=1e-4, ignore=()):
             if b is a or b["name"] == a["name"]:
                 continue
             if _aabb_separation(a, b) <= gap_tol:
+                huge = (_aabb_volume(b) > COARSE_VOLUME_RATIO * _aabb_volume(a)
+                        and _contains(b, a, slack=gap_tol))
+                if huge:
+                    d = _sample_min_dist(a, b)
+                    if d is None:
+                        # cannot verify — legacy accept, but make it VISIBLE
+                        if coarse_out is not None:
+                            coarse_out.append({"name": a["name"],
+                                               "via": b["name"]})
+                        attached = True
+                        break
+                    if d <= max(gap_tol, 0.02):
+                        attached = True
+                        break
+                    continue  # verified NOT attached to the big object
                 attached = True
                 break
             if b["bbox_max"][2] <= a_bottom + eps and _xy_overlap(a, b, eps):
@@ -154,13 +206,16 @@ def scene_report(objects, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
     """Run all checks. Returns a dict with the three problem lists and a bool
     `ok` that is True only when every list is empty."""
     overlaps = find_overlaps(objects, eps=overlap_eps)
+    coarse = []
     floating = find_floating(objects, floor_z=floor_z, gap_tol=gap_tol,
-                             eps=overlap_eps, ignore=ignore_floating)
+                             eps=overlap_eps, ignore=ignore_floating,
+                             coarse_out=coarse)
     degenerate = find_degenerate(objects, min_thickness=min_thickness)
     return {
         "object_count": len(objects),
         "overlaps": overlaps,
         "floating": floating,
+        "coarse_attachments": coarse,
         "degenerate": degenerate,
         "ok": not (overlaps or floating or degenerate),
     }

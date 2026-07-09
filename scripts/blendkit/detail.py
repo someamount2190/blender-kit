@@ -283,3 +283,67 @@ def bolt_ring(prefix, center_xy, ring_radius, surface_z, count=8,
                                     segments=16, collection=collection, clean=True)
         out.append(ob)
     return out
+
+
+# ---- 2026-07-06: rune glyph generator (curve-following engraver, phase 1)
+
+#: Stroke alphabet: each glyph = 2-4 strokes in a unit cell (x across the
+#: band, y up it), (x0,y0,x1,y1) pairs. Deterministic — glyph i is always
+#: the same shape (kit bans randomness); 12 distinct silhouettes.
+_GLYPH_STROKES = [
+    [(0.1, 0.1, 0.5, 0.9), (0.5, 0.9, 0.9, 0.1)],
+    [(0.5, 0.05, 0.5, 0.95), (0.15, 0.5, 0.85, 0.5)],
+    [(0.15, 0.1, 0.15, 0.9), (0.15, 0.9, 0.85, 0.5), (0.15, 0.45, 0.7, 0.1)],
+    [(0.2, 0.1, 0.8, 0.9), (0.2, 0.9, 0.8, 0.1), (0.5, 0.0, 0.5, 0.35)],
+    [(0.15, 0.15, 0.85, 0.15), (0.5, 0.15, 0.5, 0.95), (0.25, 0.6, 0.75, 0.6)],
+    [(0.2, 0.1, 0.2, 0.9), (0.8, 0.1, 0.8, 0.9), (0.2, 0.5, 0.8, 0.5)],
+    [(0.5, 0.1, 0.15, 0.9), (0.5, 0.1, 0.85, 0.9)],
+    [(0.15, 0.1, 0.85, 0.1), (0.85, 0.1, 0.15, 0.9), (0.15, 0.9, 0.85, 0.9)],
+    [(0.5, 0.05, 0.5, 0.6), (0.2, 0.95, 0.5, 0.6), (0.8, 0.95, 0.5, 0.6)],
+    [(0.2, 0.2, 0.8, 0.2), (0.5, 0.2, 0.5, 0.75), (0.3, 0.95, 0.7, 0.95)],
+    [(0.2, 0.1, 0.2, 0.95), (0.2, 0.55, 0.75, 0.9), (0.2, 0.55, 0.75, 0.2)],
+    [(0.15, 0.3, 0.85, 0.3), (0.15, 0.7, 0.85, 0.7)],
+]
+
+
+def rune_glyph(name_prefix, index, origin, u_dir, v_dir, cell=(0.03, 0.045),
+               stroke_r=0.0035, mat=None, collection=None):
+    """One engraved-look glyph as thin stroke cylinders on a surface frame.
+
+    origin = world anchor (glyph cell corner); u_dir/v_dir = unit vectors
+    across/up the band (the surface frame — caller derives them from the
+    host: e.g. tangent + z for a cylindrical band). Distinct silhouettes
+    come from the 12-entry stroke alphabet, index-deterministic.
+    Returns the created objects.
+    """
+    import math as _math
+    from . import build as _build
+    from . import transform as _transform
+    from . import material as _material
+    objs = []
+    strokes = _GLYPH_STROKES[index % len(_GLYPH_STROKES)]
+    cu, cv = cell
+    for si, (x0, y0, x1, y1) in enumerate(strokes):
+        a = (origin[0] + u_dir[0] * x0 * cu + v_dir[0] * y0 * cv,
+             origin[1] + u_dir[1] * x0 * cu + v_dir[1] * y0 * cv,
+             origin[2] + u_dir[2] * x0 * cu + v_dir[2] * y0 * cv)
+        b = (origin[0] + u_dir[0] * x1 * cu + v_dir[0] * y1 * cv,
+             origin[1] + u_dir[1] * x1 * cu + v_dir[1] * y1 * cv,
+             origin[2] + u_dir[2] * x1 * cu + v_dir[2] * y1 * cv)
+        d = _math.dist(a, b)
+        if d < 1e-6:
+            continue
+        ob = _build.add_cylinder("%s_%d_%d" % (name_prefix, index, si),
+                                 radius=stroke_r, height=d * 1.12, segments=6,
+                                 location=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
+                                           (a[2] + b[2]) / 2),
+                                 collection=collection, clean=True)
+        dx, dy, dz = (b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d
+        rx = -_math.degrees(_math.asin(max(-1.0, min(1.0, dy))))
+        cxr = _math.cos(_math.radians(rx))
+        ry = _math.degrees(_math.atan2(dx / cxr, dz / cxr)) if abs(cxr) > 1e-6 else 0
+        _transform.set_rotation_deg(ob, rx, ry, 0)
+        if mat is not None:
+            _material.assign(ob, mat)
+        objs.append(ob)
+    return objs

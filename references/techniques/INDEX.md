@@ -13,3 +13,9 @@ One line per technique; open the linked file for the detail.
 - [boolean-bevel-greeble-detail](boolean-bevel-greeble-detail.md) — hard-surface detail: panel grooves, embedded greebles, bolt rings, sharp-edge bevels
 - [per-part-detail-verification](per-part-detail-verification.md) — verifying small features: per-part close-up renders + per-part topology gate
 - [photoreal-human-mpfb](photoreal-human-mpfb.md) — photoreal human/face/character: MPFB generate + CC0 assets + HDRI + Cycles SSS (SOP-08)
+- [lattice-truss-generator](lattice-truss-generator.md) — generated lattice structures (towers/cranes/bridges): spline envelope + truss_bays + member() strut helper
+- [subassembly-first-builds](subassembly-first-builds.md) — multi-machine objects (vehicle+trailer, bike+sidecar, gun+mount): build each machine as its OWN gated sub-build, then assemble
+- [fitted-gear-on-figures](fitted-gear-on-figures.md) — fitting hard-surface gear to MPFB figures: vertex-band traps, texture-linked recolor no-op, cap anchoring
+- [character-degradation](character-degradation.md) — zombie/corpse from the MPFB pipeline: rot node-surgery, mottle chain, exposure-first horror, wound clusters, no-rig lean
+- [process-hardening](process-hardening.md) — ledger.finish() named-check verdicts; subject_bbox canonical framing; sample-verified AABB attachment
+- [kit-extensions-night2](kit-extensions-night2.md) — torus rings, texture-preserving tint, catenary straps, rune glyphs, eye dials — five extensions verified in one night pass

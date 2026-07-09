@@ -13,6 +13,7 @@ import mathutils
 from . import inspect as bk_inspect
 from . import inspect_core as bk_core
 from . import plan as bk_plan
+from . import ledger as bk_ledger
 
 #: skill root = parent of scripts/ (this file lives in scripts/blendkit/)
 _SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -121,6 +122,14 @@ def check(scene=None, require_light=True, camera_cone_deg=70.0, plan_path=None):
                     errors.append(
                         "Camera is not pointing at the geometry (%.0f deg off center; "
                         "limit %.0f)." % (ang, camera_cone_deg))
+
+    if plan_path:
+        _sb = bk_plan.declared_subbuilds(plan_path)
+        if _sb:
+            import os as _os
+            _probs = bk_ledger.check_subbuilds(_sb, _os.path.dirname)
+            for _pr in _probs:
+                errors.append("GATE 2.8 (sub-builds first): " + _pr)
 
     return {"ok": not errors, "errors": errors, "warnings": warnings}
 

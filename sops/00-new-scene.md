@@ -84,7 +84,19 @@ Copy `scripts/new_scene.py` as your starting point. Its contract:
   raw radians — use `transform.set_rotation_deg`.
 - **PASS:** all intended objects exist; `len(scene.objects)` matches your plan.
 
-### Gate 3 — Materials
+#
+## Gate 2.8 — SUB-BUILD RULE (do not skip: this is the documented failure mode)
+If any DECOMPOSE row is a machine/organism that could be its own build (the
+motorcycle in a tricycle, the tractor in a trailer rig, the gun in a mount,
+the rider on a horse), it MUST be built as its OWN script with its OWN green
+gates and VIEWED renders BEFORE the assembly script is written. Expose it as
+a build_X() function; the assembly imports it (importlib on the sibling file,
+__main__-guarded). See references/techniques/subassembly-first-builds —
+tricycle v1 shipped a 'bath toy' bike because this phase was compressed into
+a single whole-object pass whose gates all went green. Green whole-object
+gates DO NOT certify sub-machine craft.
+
+## Gate 3 — Materials
 - Assign via `material.assign(obj, material.concrete()/metal()/...)`.
 - All Principled writes go through `compat.principled_set` (done for you inside
   `material.py`). Do not index `bsdf.inputs['Specular']` directly.
@@ -167,7 +179,7 @@ reporting, attack it:
 - Cold eyes beat warm eyes: if you can spawn a subagent, give it ONLY the
   render paths (no build context) and ask for the 3 worst things about the
   model; fold its findings in.
-- **ENGINEER PASS (critic -> engineer -> fix):** the critic judges; it does
+- **ENGINEER (NOT optional — absorbing this role inline 'to save time' is the documented erosion path; it ran once in 9 builds until this note) PASS (critic -> engineer -> fix):** the critic judges; it does
   not know the toolkit. Feed the critique + the build script + the blendkit
   module list to a SECOND subagent acting as the implementation engineer:
   for each critique item it must return (a) a concrete fix expressed in
@@ -213,3 +225,30 @@ reporting, attack it:
 - Only record what a pass proved; cite the render in `--verified-by`. Skip for
   throwaway/abstract scenes.
 - **PASS:** new verified learnings are in their per-key files (or none to record).
+
+
+## Gate 10 — SHIP CHECK (fail-closed, the last gate; added 2026-07-04 "gate everything")
+The build ledger (`build_ledger.json` in the out dir) must be complete before
+anything is reported/sent:
+1. build script's gates block calls `ledger.record_gates(OUT, ok, detail)`;
+   a SUB-BUILD script calls `ledger.record_subbuild(OUT, __file__, ok)` and is
+   declared in the plan as `sub-build: _tmp/<slug>/build_<part>.py`
+   (preflight Gate 2.8 refuses the assembly until it is green).
+2. Gate 9.7 artifacts saved to files and recorded (validated on record;
+   BOTH agents prompted per sops/09-critique-protocol.md — the critic must
+   use the PERCEPT/CLAIM/SEEN-IN item format or the recorder refuses it):
+   `python scripts/record_phase.py --out <dir> --critic <critique.md>`
+   `python scripts/record_phase.py --out <dir> --engineer <triage.md>`
+   (triage must use the labels FIX-NOW/ACCEPT/MISREAD/... — a hand-wave is refused)
+3. Deviation disclosure is mandatory:
+   `python scripts/record_phase.py --out <dir> --deviation "<what+why>"` or `--no-deviations`
+4. `python scripts/ship_check.py --out <dir> --plan <plan>` prints SHIP: PASS.
+Report format: cite the ship_check PASS line including the disclosed deviations.
+Why: nine builds of silent phase-erosion (engineer pass ran 1/9) while every
+coded gate held. Prose does not bind; this gate does. Tests: design/test_ship_gate.py.
+
+### Emissive glow (optional, calibrated)
+Scenes whose identity includes glowing parts (magic, lightning, energy):
+`render.enable_glow(...)` before the renders — dials from
+`references/materials/emissive-glow.md` (CALIBRATED table; do not guess).
+Low-strength inlay chips (s<=3) stay below halo onset by design.

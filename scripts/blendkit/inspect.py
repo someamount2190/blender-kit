@@ -49,11 +49,68 @@ def collect(scene=None, only_meshes=True, include_hidden=False):
         if not include_hidden and obj.hide_render:
             continue
         mn, mx = world_aabb(obj)
-        out.append({"name": obj.name, "bbox_min": mn, "bbox_max": mx})
+        rec = {"name": obj.name, "bbox_min": mn, "bbox_max": mx}
+        # vertex subsample (<=48 pts) lets inspect_core verify attachments
+        # to VASTLY larger AABBs (Andrada porthole class) by real distance
+        try:
+            verts = obj.data.vertices
+            if len(verts):
+                stride = max(1, len(verts) // 48)
+                mw = obj.matrix_world
+                rec["samples"] = [tuple(mw @ verts[i].co)
+                                  for i in range(0, len(verts), stride)][:48]
+        except Exception:
+            pass
+        out.append(rec)
     return out
 
 
 _FLAT_NAMES = ("Ground", "Floor")
+
+
+def _exact_unfloat_wrap(scene, report):
+    """Re-verify core-flagged floaters with EXACT closest_point_on_mesh.
+
+    The pure core verifies coarse containment via vertex subsamples, which
+    false-positives on low-vert primitives (a box's samples are its 8
+    corners — a strip on a face CENTER reads 0.5 m from the nearest sample;
+    gundam2 PanelLine3/4 on the tilted skirts, same class as the magegun
+    barrel in failure_scan). Any floater within (half_diag + 2 cm) of some
+    other mesh's actual SURFACE is un-flagged."""
+    import mathutils
+    scene = scene or bpy.context.scene
+    if not report.get("floating"):
+        return report
+    keep = []
+    for f in report["floating"]:
+        ob = scene.objects.get(f["name"]) if scene else None
+        if ob is None or ob.type != "MESH":
+            keep.append(f)
+            continue
+        mn, mx = world_aabb(ob)
+        center = mathutils.Vector(((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2,
+                                   (mn[2] + mx[2]) / 2))
+        half_diag = (sum((mx[k] - mn[k]) ** 2 for k in range(3)) ** 0.5) / 2
+        attached = False
+        for other in scene.objects:
+            if other is ob or other.type != "MESH" or other.hide_render:
+                continue
+            try:
+                inv = other.matrix_world.inverted()
+                hit, loc, _n, _i = other.closest_point_on_mesh(inv @ center)
+                if hit:
+                    d = (other.matrix_world @ loc - center).length
+                    if d <= half_diag + 0.02:
+                        attached = True
+                        break
+            except Exception:
+                continue
+        if not attached:
+            keep.append(f)
+    report["floating"] = keep
+    report["ok"] = not (report.get("overlaps") or keep or
+                        report.get("degenerate"))
+    return report
 
 
 def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
@@ -69,10 +126,10 @@ def scene_report(scene=None, floor_z=None, gap_tol=1e-3, min_thickness=1e-3,
     stays general and flags everything.
     """
     objects = collect(scene)
-    report = inspect_core.scene_report(
+    report = _exact_unfloat_wrap(scene, inspect_core.scene_report(
         objects, floor_z=floor_z, gap_tol=gap_tol, min_thickness=min_thickness,
         ignore_floating=ignore_floating,
-    )
+    ))
     if ignore_degenerate:
         report["degenerate"] = [
             d for d in report["degenerate"]
@@ -269,7 +326,17 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.003,
         if inspect_core.name_is_ignored(obj.name, ignore):
             continue
         mn, mx = world_aabb(obj)
-        objs.append({"name": obj.name, "min": mn, "max": mx, "obj": obj})
+        rec = {"name": obj.name, "min": mn, "max": mx, "obj": obj}
+        try:
+            verts = obj.data.vertices
+            if len(verts):
+                stride = max(1, len(verts) // 48)
+                mw = obj.matrix_world
+                rec["samples"] = [tuple(mw @ verts[i].co)
+                                  for i in range(0, len(verts), stride)][:48]
+        except Exception:
+            pass
+        objs.append(rec)
 
     below = [o["name"] for o in objs if o["min"][2] < floor_z - below_tol]
 
@@ -287,10 +354,52 @@ def failure_scan(scene=None, floor_z=0.0, below_tol=0.02, connect_eps=0.003,
                 x = parent[x]
             return x
 
+        def _vol_of(o):
+            return (max(o["max"][0] - o["min"][0], 1e-9) *
+                    max(o["max"][1] - o["min"][1], 1e-9) *
+                    max(o["max"][2] - o["min"][2], 1e-9))
+
+        def _contains_o(big, small, slack):
+            return all(big["min"][k] - slack <= small["min"][k] and
+                       small["max"][k] <= big["max"][k] + slack
+                       for k in range(3))
+
+        def _edge_ok(a, b):
+            """AABB proximity, surface-verified when one AABB is huge and
+            CONTAINS the other (Andrada porthole class, 2026-07-06: gap to
+            a whole-ship hull AABB is meaningless — an orphan 1.8 m off the
+            hull surface still measured gap 0).
+
+            Verification uses EXACT closest_point_on_mesh, not vertex
+            samples — vertex distance false-positives on long low-poly
+            primitives (magegun barrel: an 8-seg cylinder has verts only
+            at its end rings, so a rune chip ON a mid-barrel flat measured
+            0.2 m from the nearest vert and got flagged)."""
+            if _aabb_gap(a["min"], a["max"], b["min"], b["max"]) > connect_eps:
+                return False
+            big, small = (a, b) if _vol_of(a) >= _vol_of(b) else (b, a)
+            if (_vol_of(big) > inspect_core.COARSE_VOLUME_RATIO * _vol_of(small)
+                    and _contains_o(big, small, connect_eps)):
+                try:
+                    center = tuple((small["min"][k] + small["max"][k]) / 2.0
+                                   for k in range(3))
+                    import mathutils
+                    inv = big["obj"].matrix_world.inverted()
+                    hit, loc, _nrm, _idx = big["obj"].closest_point_on_mesh(
+                        inv @ mathutils.Vector(center))
+                    if hit:
+                        wp = big["obj"].matrix_world @ loc
+                        d = (wp - mathutils.Vector(center)).length
+                        half_diag = (sum((small["max"][k] - small["min"][k]) ** 2
+                                         for k in range(3)) ** 0.5) / 2.0
+                        return d <= half_diag + max(connect_eps * 10, 0.02)
+                except Exception:
+                    pass  # cannot verify -> legacy accept
+            return True
+
         for i in range(len(objs)):
             for j in range(i + 1, len(objs)):
-                if _aabb_gap(objs[i]["min"], objs[i]["max"],
-                             objs[j]["min"], objs[j]["max"]) <= connect_eps:
+                if _edge_ok(objs[i], objs[j]):
                     parent[find(i)] = find(j)
         comps = {}
         for i in range(len(objs)):

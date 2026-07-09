@@ -208,3 +208,37 @@ def needs_refraction(mat):
         if getattr(mat, attr, False):
             return True
     return False
+
+
+def tint_textured(obj, rgba, fac=0.65, roughness=None):
+    """Tint textured materials WITHOUT destroying the texture (2026-07-06).
+
+    The soldier-round recolor (unlink-then-set) kills the weave/skin map.
+    This inserts MixRGB(Fac=fac, Color2=rgba) between whatever feeds each
+    Principled Base Color and the socket — texture detail survives, hue
+    shifts. Returns the number of links tinted; 0 = nothing was textured
+    (caller should fall back to a plain set and CHECK the count — silent
+    no-ops are how the white-t-shirt bug shipped).
+    """
+    tinted = 0
+    for slot in obj.material_slots:
+        m = slot.material
+        if m is None or not m.use_nodes:
+            continue
+        for nd in list(m.node_tree.nodes):
+            if nd.type != "BSDF_PRINCIPLED":
+                continue
+            bc = nd.inputs["Base Color"]
+            for lk in list(bc.links):
+                mix = m.node_tree.nodes.new("ShaderNodeMixRGB")
+                mix.blend_type = "MULTIPLY"
+                mix.inputs["Fac"].default_value = fac
+                mix.inputs["Color2"].default_value = rgba
+                src = lk.from_socket
+                m.node_tree.links.remove(lk)
+                m.node_tree.links.new(src, mix.inputs["Color1"])
+                m.node_tree.links.new(mix.outputs["Color"], bc)
+                tinted += 1
+            if roughness is not None:
+                nd.inputs["Roughness"].default_value = roughness
+    return tinted

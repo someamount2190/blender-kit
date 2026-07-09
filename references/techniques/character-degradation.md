@@ -1,0 +1,13 @@
+---
+key: character-degradation
+kind: technique
+---
+# character-degradation — technique learnings
+
+One file per technique (keeps the catalog from bloating). Consult this
+BEFORE building 'character-degradation'; record new learnings only after a render/inspect
+verified them.
+
+## 2026-07-05 — Character degradation: turning the verified figure pipeline into a corpse
+All verified on the zombie build: (1) ROT NODE-SURGERY: recoloring photo-textured skin means splicing INTO the texture chain — probe the tree first (the MPFB chain is DiffuseTexture->Mix->Bright/Contrast->Base Color inside ONE shared group serving all 7 skin mats; matchers watching 'Base Color' sockets see nothing). Insert HSV (hue 0.62, sat 0.52, val 0.62) on the TEX_IMAGE color link; gate on patched-count >=1 (the gate correctly refused the first un-rotted build). (2) MOTTLE = same surgery: Noise(scale 9, detail 4)->ColorRamp(livid gray-green 0.42 / bruised purple 0.62)->MixRGB(0.35) chained after the HSV — uniform shifts read vinyl-mannequin; spatial variation is what reads dead. Do NOT zero colorMixInStrength (it is the stock blotch dial — zeroing it un-corpsed the skin). (3) EXPOSURE FIRST for horror: authored near-black maroon wounds read SALMON under product-shot light (sheet lums 0.44-0.57) — fix the light before judging any color: raking key above-behind (130W size 0.25 at 1.15H), hdri 0.06, ground 0.03, NO eye catchlight, frontal fill ~22W -> ~7:1. (4) WOUND SYSTEM: 2-3 overlapping vert-snapped scaled ellipsoids per site, rim/core two-tone (rim 0.05,0.025,0.02 r0.9; core 0.10,0.015,0.01 r0.45 gloss shift); snap CLOTHED sites to the CLOTHES child verts (body verts leave patches buried under the shirt shell); anchor limb wounds on THICK segments (nearest-vert on splayed hands lands on fingertips = floating blobs); never axis-aligned boxes (censor bars). (5) NO-RIG SHAMBLE: whole-figure rotation (-5 fwd, +3 lateral) + re-ground buys an off-plumb silhouette with one lifting sole; mirrored arms remain (rig = extension). (6) CHILD-NAME TRAP: MPFB children are named by ASSET ('Human.high-poly' is the eyeballs) — semantic matchers ('eye') fail silently; print the children list and gate on replacement counts. Wholesale material.assign of a milky diffuse (0.72,0.74,0.71 r0.35) IS the cataract fix — PROCEDURAL_EYES resists socket surgery. (7) Floor dressing (flattened dark ellipsoids along the drag line) + cloth grime blobs sell locomotion history for pennies.
+- verified_by: _tmp/zombie final contact sheets (datums green incl rot>=1, cataract=1, wounds=6 sites; ship_check PASS w/ 2 disclosed deviations)

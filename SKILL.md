@@ -35,6 +35,10 @@ DESIGN FIRST (representational / multi-part / character / organic) — SOP-07:
            geometry + placement logic) + DECOMPOSE (part -> technique -> check)
            — all SIX plan sections
   -> design_gate must PASS. NO bmesh/geometry until it does.
+then SUB-BUILDS first (Gate 2.8, ENFORCED: declare `sub-build: <script>` lines in
+  the plan; preflight + ship_check fail-closed until each has green recorded gates; any part that is a machine/organism in its own
+  right gets its OWN gated script + viewed renders BEFORE assembly — see
+  references/techniques/subassembly-first-builds)
 then BUILD (data API + bmesh, NEVER bpy.ops)
   -> preflight.check(plan_path=_tmp/<slug>_plan.md)   [ABORTS if design gate
      incomplete OR no light / camera not aimed / NaN / zero-scale]
@@ -53,7 +57,12 @@ then BUILD (data API + bmesh, NEVER bpy.ops)
      plan + check_ratios) BEFORE implementing (see Gate 9.7; the giraffe-
      neck failure was two rounds of un-referenced fixing); FIX the fix-now
      items, re-render; list accepted defects
-  -> THEN report, citing the render you looked at
+  -> Gate 9.7 artifacts ON DISK per sops/09-critique-protocol.md (structured
+     PERCEPT/CLAIM critique + labeled engineer triage) and
+     recorded: python scripts/record_phase.py --out <dir> --critic <f> --engineer <f>
+  -> deviations disclosed (or --no-deviations) — silent drift is the failure mode
+  -> python scripts/ship_check.py --out <dir> --plan <plan>  MUST print SHIP: PASS
+  -> THEN report, citing the render you looked at AND the ship_check PASS
 ```
 You may not write geometry before the design gate passes, and you may not say a
 scene is finished from code alone. "Looks good" requires a PNG you actually
@@ -109,16 +118,17 @@ viewed. If you cannot view the render, STOP and say so.
 
 ## The toolkit (`scripts/blendkit/`, import after adding `scripts/` to sys.path)
 - `compat`     version detect + Principled socket shim + engine ids + Cycles enable.
-- `build`      `add_box/plane/cylinder/cone/uv_sphere/ground`, `grid`, `array` (bmesh).
+- `build`      `add_box/plane/cylinder/cone/uv_sphere/torus/ground`, `grid`, `array`, `catenary_points` (bmesh).
 - `transform`  `set_location/rotation_deg/scale`, `look_at`, `apply_transforms` (no ops).
-- `material`   `concrete/metal/plastic/emissive/glass/diffuse` (version-aware), `assign`.
+- `material`   `concrete/metal/plastic/emissive/glass/diffuse` (version-aware), `assign`, `tint_textured` (recolor WITHOUT killing the texture — check the returned count).
 - `light`      `three_point`, `sun`, `world_sky`.
 - `camera`     `frame_scene` (auto-fit), `frame_scene_ortho_top` (blueprint), `frame_object` (per-part close-up), `orbit_positions`.
-- `render`     `canonical_views` (persp+front+top + contact sheet + log), `detail_views` (per-feature-part close-ups + detail sheet), Cycles auto-fallback, black frames FAIL.
-- `detail`     INTRICACY kit: `panel_groove`/`boolean_cut` (clean re-quads), `bevel_sharp` (bevel LAST), `greeble_region` (seeded, collision-free, embedded), `bolt_ring`. See `references/techniques/boolean-bevel-greeble-detail`.
+- `render`     `canonical_views` (persp+front+top + contact sheet + log; `subject_bbox=` frames the SUBJECT for tall figures), `detail_views` (per-part close-ups), `enable_glow` (calibrated bloom — see materials/emissive-glow), Cycles auto-fallback; black frames AND overexposed frames (clip_fraction gate) FAIL.
+- `detail`     INTRICACY kit: `panel_groove`/`boolean_cut`, `bevel_sharp` (bevel LAST), `greeble_region`, `bolt_ring`, `rune_glyph` (12-glyph stroke alphabet for engraved bands). See `references/techniques/boolean-bevel-greeble-detail`.
 - `human`      PHOTOREAL humans (MPFB + CC0 assets + HDRI + Cycles): `generate_human(macro, skin, hair, ...)`, `hdri_world`, `key_light`, `portrait`. Follow `sops/08-photoreal-human.md` — primitives top out at stylized busts; this is the path past that ceiling.
 - `plan`       `scaffold()` the BUILD PLAN + `design_gate()` (SOP-07). Start a build with `scripts/plan_build.py "<object>"`.
 - `preflight`  `check(plan_path=…)` cheap pre-render gate; ABORTS on an incomplete design plan too.
+- `ledger`     build-ledger recorders + `finish(out_dir, checks, view_outputs)` — assemble the gate verdict from NAMED checks (never hand-and booleans; the Gundam ratios bug).
 - `inspect_core` PURE python AABB overlap/float/degenerate detector (unit-testable).
 - `inspect`    bpy adapter -> `scene_report()`, `topology_gate([parts])` (PER-PART n-gon/doubles verdicts for feature parts — pair with `render.detail_views`; see `references/techniques/per-part-detail-verification`).
 - `debug`      `report()/classify_file()` error classifier consulting memory.

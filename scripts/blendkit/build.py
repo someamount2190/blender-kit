@@ -158,6 +158,42 @@ def add_cone(name="Cone", radius=0.5, height=1.0, segments=32,
     return _finish(ob, me, bm, location, smooth="sides", clean=clean)
 
 
+def add_torus(name="Torus", major_radius=0.5, minor_radius=0.05,
+              segments=48, sides=10, location=(0.0, 0.0, 0.0),
+              collection=None, clean=False):
+    """Swept-circle torus, axis +Z, centered on origin (2026-07-06).
+
+    THE ring primitive: 48+ segments reads as forged metal where a chain
+    of 12-24 straight members reads as sausage links (mage-gun ITEM 10 /
+    thunder-mace triage — both prescribed a swept curve). Rotate with
+    transform.set_rotation_deg to aim the axis; e.g. euler (0, 90, a)
+    puts the ring's axis in the XY plane at angle -a from +X.
+    """
+    import math as _math
+    ob, me = _new_mesh_object(name, collection)
+    bm = bmesh.new()
+    seg = max(12, int(segments))
+    sid = max(6, int(sides))
+    rings = []
+    for i in range(seg):
+        a = 2.0 * _math.pi * i / seg
+        ca, sa = _math.cos(a), _math.sin(a)
+        ring = []
+        for j in range(sid):
+            b = 2.0 * _math.pi * j / sid
+            r = major_radius + minor_radius * _math.cos(b)
+            ring.append(bm.verts.new((r * ca, r * sa,
+                                      minor_radius * _math.sin(b))))
+        rings.append(ring)
+    for i in range(seg):
+        r0, r1 = rings[i], rings[(i + 1) % seg]
+        for j in range(sid):
+            bm.faces.new((r0[j], r0[(j + 1) % sid],
+                          r1[(j + 1) % sid], r1[j]))
+    bm.normal_update()
+    return _finish(ob, me, bm, location, smooth="all", clean=clean)
+
+
 def add_uv_sphere(name="Sphere", radius=0.5, segments=32, rings=16,
                   location=(0.0, 0.0, 0.0), collection=None, clean=False):
     ob, me = _new_mesh_object(name, collection)
@@ -226,3 +262,20 @@ def _duplicate(obj, target, linked, name, i, j):
     copy.scale = obj.scale.copy()
     target.objects.link(copy)
     return copy
+
+
+def catenary_points(p0, p1, sag, n=8):
+    """Points along a hanging-strap curve from p0 to p1 (2026-07-06).
+
+    Straight members read as rigid rods (soldier sling triage). This is a
+    parabolic approximation of a catenary — indistinguishable at prop
+    scale: interpolate linearly, drop z by sag*4*t*(1-t). Chain the
+    returned points with member()-style segments (n=6-10 reads draped).
+    """
+    pts = []
+    for i in range(n + 1):
+        t = i / float(n)
+        pts.append((p0[0] + (p1[0] - p0[0]) * t,
+                    p0[1] + (p1[1] - p0[1]) * t,
+                    p0[2] + (p1[2] - p0[2]) * t - sag * 4.0 * t * (1.0 - t)))
+    return pts

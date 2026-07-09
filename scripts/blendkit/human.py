@@ -206,6 +206,7 @@ def skin_micro_detail(basemesh, overrides=None):
     if overrides:
         tune.update(overrides)
     touched = 0
+    key_hits = {k: 0 for k in tune}
     for slot in basemesh.material_slots:
         mat = slot.material
         if mat is None or not mat.use_nodes:
@@ -222,9 +223,16 @@ def skin_micro_detail(basemesh, overrides=None):
                 if sock is not None:
                     sock.default_value = val
                     hit = True
+                    if key in key_hits:
+                        key_hits[key] += 1
             if hit:
                 touched += 1
-    print("skin_micro_detail: tuned %d skin group node(s)" % touched)
+    # a node counts as touched if ANY key lands — per-key hits make a
+    # partial no-op (e.g. only Roughness matching) visible to the caller
+    missed = sorted(k for k, n in key_hits.items() if n == 0)
+    print("skin_micro_detail: tuned %d skin group node(s); per-key hits %s%s"
+          % (touched, {k: n for k, n in key_hits.items() if n},
+             ("; MISSED KEYS: %s" % ", ".join(missed)) if missed else ""))
     return touched
 
 
@@ -262,3 +270,52 @@ def portrait(basemesh, out_path, direction=(0.4, -1.0, 0.10), lens_mm=85,
     scene.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True)
     return out_path
+
+
+def add_rig(basemesh, rig_name="default"):
+    """Attach MPFB's builtin skeleton + weights (2026-07-06, headless-OK).
+
+    Returns the armature object. Bone names are MakeHuman-style
+    (upperarm01.L, lowerarm01.R, head, ...). Sign convention measured on
+    the default rig: upperarm01 local +rz RAISES the .L arm and LOWERS
+    the .R arm (mirror-flipped) — pose helpers below encode it.
+    """
+    HumanService, _, _ = _services()
+    HumanService.add_builtin_rig(basemesh, rig_name)
+    for o in bpy.data.objects:
+        if o.type == "ARMATURE" and o.name.startswith(basemesh.name):
+            return o
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    return arms[-1] if arms else None
+
+
+def pose_bones(armature, spec):
+    """Rotate pose bones from {bone_name: (rx, ry, rz) degrees}. Missing
+    bones are reported, not fatal (rig variants differ). Returns misses."""
+    import math as _math
+    missing = []
+    for name, (rx, ry, rz) in spec.items():
+        b = armature.pose.bones.get(name)
+        if b is None:
+            missing.append(name)
+            continue
+        b.rotation_mode = "XYZ"
+        b.rotation_euler = (_math.radians(rx), _math.radians(ry),
+                            _math.radians(rz))
+    bpy.context.view_layer.update()
+    if missing:
+        print("pose_bones: missing %s" % missing)
+    return missing
+
+
+#: Verified 2026-07-06: hands land beside the thighs, no wrist crossing.
+POSE_RELAXED = {
+    "upperarm01.L": (0, 0, -38), "upperarm01.R": (0, 0, 38),
+    "lowerarm01.L": (0, 0, -8), "lowerarm01.R": (0, 0, 8),
+}
+
+
+def pose_relaxed(armature):
+    """Natural standing pose: arms hang beside the thighs (retires the
+    A-pose 'swan-dive arms / jazz hands' accepted limit)."""
+    return pose_bones(armature, POSE_RELAXED)

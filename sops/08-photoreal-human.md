@@ -68,8 +68,10 @@ human.portrait(h, out_path, direction=(0.4, -1.0, 0.1))
   technique entries).
 
 ### Known limits (accept + list, don't hide)
-- No rig/pose by default (`set_up_rigging=False`): neutral A-pose, neutral
-  expression. Posing/expressions = MPFB rigify + pose bones (future work;
-  `faceservice`/`targetservice` expose expression targets).
+- Rig/pose: SOLVED 2026-07-06 — `human.add_rig(h)` + `human.pose_relaxed(arm)`
+  or `pose_bones(arm, spec)` (see techniques/photoreal-human-mpfb, sign
+  convention measured). Expressions remain future work (`faceservice`/
+  `targetservice` expose targets). Fit measurements (helmets, vests, bands)
+  must run AFTER posing.
 - Hair is mesh-card grooms from the packs, not particle/curve grooms.
 - CPU Cycles render times; no GPU assumed.

@@ -68,8 +68,35 @@ def _mean_luminance(filepath):
         bpy.data.images.remove(img)
 
 
+def _clip_fraction(filepath):
+    """Fraction of pixels whose RGB min-channel exceeds 0.93 ("blown white").
+
+    The EXPOSURE gate metric (2026-07-06, empirically calibrated twice):
+    (1) mean luminance CANNOT separate bright-but-correct from blown —
+    shipped-PASS renders span lum 0.12..0.86 while blowouts sit inside
+    that band. (2) A 0.98 cut NEVER fires under Filmic — its shoulder
+    asymptotes at ~0.9725, so a 20x-key blowout measured clip=0.0.
+    Measured separation at cut 0.93: deliberate blowout 0.245-0.36 of
+    frame, healthy builds (incl. glow-heavy mace/magegun) <=0.026,
+    C-130's 0.12-0.36 whites = a real pre-discipline blowout the gate
+    retroactively catches. Threshold 0.05; full-frame hero-emissive
+    close-ups are the legit override case (pass clip_thresh=None or
+    higher).
+    """
+    img = bpy.data.images.load(filepath, check_existing=False)
+    try:
+        px = np.array(img.pixels[:], dtype=np.float32)
+        if px.size == 0:
+            return 0.0
+        rgb = px.reshape(-1, 4)[:, :3]
+        return float((rgb.min(axis=1) > 0.93).mean())
+    finally:
+        bpy.data.images.remove(img)
+
+
 def render_still(filepath, scene=None, engine="EEVEE", samples=64,
-                 resolution=(640, 480), log=None, black_thresh=0.004):
+                 resolution=(640, 480), log=None, black_thresh=0.004,
+                 clip_thresh=0.05):
     """Render the active camera to `filepath`. Returns dict with engine used,
     seconds, mean luminance, and whether a fallback happened.
 
@@ -108,6 +135,18 @@ def render_still(filepath, scene=None, engine="EEVEE", samples=64,
                 continue
             info = {"engine": eng, "seconds": round(dt, 2), "luminance": round(lum, 4),
                     "fallback": eng != engine, "path": filepath, "error": None}
+            if clip_thresh is not None:
+                clip = _clip_fraction(filepath)
+                info["clip_fraction"] = round(clip, 4)
+                if clip > clip_thresh:
+                    info["error"] = ("overexposed: clip_fraction=%.3f > %.3f "
+                                     "(large pure-white areas; check key "
+                                     "energy — thundermace/zombie class). "
+                                     "Deliberate high-key scene? pass "
+                                     "clip_thresh=" % (clip, clip_thresh))
+                    if log:
+                        log.line("render OVEREXPOSED %s clip=%.3f" %
+                                 (os.path.basename(filepath), clip))
             if log is not None:
                 log.line("render %s -> %s  (%.2fs, lum=%.4f%s)" % (
                     eng, os.path.basename(filepath), dt, lum,
@@ -180,7 +219,9 @@ class RenderLog:
 
 
 def canonical_views(out_dir, scene=None, basename="view", samples=64,
-                    resolution=(640, 480), engine="EEVEE", log=None):
+                    resolution=(640, 480), engine="EEVEE", log=None,
+                    clip_thresh=0.05, subject_bbox=None,
+                    front_direction=(0.0, -1.0, 0.15)):
     """Render the two canonical views (framed perspective + ortho top blueprint)
     plus a front-ish perspective, write a contact sheet, and return a dict of
     output paths. Auto-frames cameras from the scene bounds.
@@ -205,25 +246,45 @@ def canonical_views(out_dir, scene=None, basename="view", samples=64,
 
     outputs = {}
 
-    # 1. framed 3/4 perspective
-    persp = bk_camera.frame_scene(scene, name="persp_cam",
-                                  direction=(1.0, -1.0, 0.6), make_active=True)
+    # 1. framed 3/4 perspective. subject_bbox (2026-07-06): frame_scene fits
+    # the whole-scene bounding SPHERE to the smaller FOV axis, which shrinks
+    # tall subjects in portrait frames (soldier ITEM 9); an explicit subject
+    # bbox frames the SUBJECT and lets the scene provide context.
+    if subject_bbox is not None:
+        persp = bk_camera.frame_object(bbox=subject_bbox, scene=scene,
+                                       name="persp_cam", margin=1.12,
+                                       lens_mm=50.0,
+                                       direction=(1.0, -1.0, 0.6))
+    else:
+        persp = bk_camera.frame_scene(scene, name="persp_cam",
+                                      direction=(1.0, -1.0, 0.6), make_active=True)
     scene.camera = persp
     p1 = os.path.join(out_dir, basename + "_persp.png")
-    outputs["persp"] = render_still(p1, scene, engine, samples, resolution, log)
+    outputs["persp"] = render_still(p1, scene, engine, samples, resolution, log,
+                                    clip_thresh=clip_thresh)
 
-    # 2. front perspective
-    front = bk_camera.frame_scene(scene, name="front_cam",
-                                  direction=(0.0, -1.0, 0.15), make_active=True)
+    # 2. front view. front_direction (2026-07-06): the hardcoded (0,-1)
+    # gave a PROFILE for +x-facing models since gundam v1 — pass the
+    # subject->camera vector that faces the model's true front.
+    if subject_bbox is not None:
+        front = bk_camera.frame_object(bbox=subject_bbox, scene=scene,
+                                       name="front_cam", margin=1.12,
+                                       lens_mm=50.0,
+                                       direction=front_direction)
+    else:
+        front = bk_camera.frame_scene(scene, name="front_cam",
+                                      direction=front_direction, make_active=True)
     scene.camera = front
     p2 = os.path.join(out_dir, basename + "_front.png")
-    outputs["front"] = render_still(p2, scene, engine, samples, resolution, log)
+    outputs["front"] = render_still(p2, scene, engine, samples, resolution, log,
+                                    clip_thresh=clip_thresh)
 
     # 3. ortho top blueprint
     top = bk_camera.frame_scene_ortho_top(scene, name="top_cam", make_active=True)
     scene.camera = top
     p3 = os.path.join(out_dir, basename + "_top.png")
-    outputs["top"] = render_still(p3, scene, engine, samples, resolution, log)
+    outputs["top"] = render_still(p3, scene, engine, samples, resolution, log,
+                                  clip_thresh=clip_thresh)
 
     sheet_paths = [outputs[k]["path"] for k in ("persp", "front", "top")
                    if outputs[k].get("error") is None]
@@ -238,7 +299,7 @@ def canonical_views(out_dir, scene=None, basename="view", samples=64,
 
 def detail_views(parts, out_dir, scene=None, basename="detail", samples=64,
                  resolution=(1280, 960), engine="EEVEE", log=None,
-                 direction=(1.0, -1.0, 0.7)):
+                 direction=(1.0, -1.0, 0.7), clip_thresh=0.05):
     """Per-feature-part close-up render loop (intricacy push #1).
 
     `parts` = list of part specs: an object name, (label, [names...]) for a
@@ -284,7 +345,8 @@ def detail_views(parts, out_dir, scene=None, basename="detail", samples=64,
                                              name="detail_cam", make_active=True)
             scene.camera = cam
             p = os.path.join(out_dir, "%s_%s.png" % (basename, label))
-            outputs[label] = render_still(p, scene, engine, samples, resolution, log)
+            outputs[label] = render_still(p, scene, engine, samples, resolution, log,
+                                          clip_thresh=clip_thresh)
         except Exception as e:
             outputs[label] = {"engine": None, "error": str(e), "path": None,
                               "fallback": False, "luminance": 0.0}
@@ -299,3 +361,53 @@ def detail_views(parts, out_dir, scene=None, basename="detail", samples=64,
         log.save()
     outputs["log"] = log.path
     return outputs
+
+
+def enable_glow(scene=None, threshold=1.5, strength=1.0, size=0.5, tint=None):
+    """Bloom halo around emissive surfaces (compositor Glare, Bloom mode).
+
+    Blender 5.x API (probed 2026-07-06, see references/bpy_gotchas.md):
+    the compositor is a node GROUP assigned to scene.compositing_node_group
+    (Scene.node_tree is GONE, use_nodes deprecated), the Composite output
+    node no longer exists (use NodeGroupOutput + an interface socket), and
+    all Glare parameters are INPUT SOCKETS incl. the string-enum 'Type'.
+    Chain: RenderLayers -> Glare('Bloom') -> GroupOutput. Idempotent —
+    repeat calls just update the dials.
+
+    Defaults are CALIBRATED, not guessed — consult
+    references/materials/emissive-glow.md for per-exposure-class values
+    before overriding.
+    """
+    scene = scene or bpy.context.scene
+    ng = bpy.data.node_groups.get("BlendkitGlow")
+    if ng is None:
+        ng = bpy.data.node_groups.new("BlendkitGlow", "CompositorNodeTree")
+        ng.interface.new_socket("Image", in_out="OUTPUT",
+                                socket_type="NodeSocketColor")
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        rl.name = "GlowRL"
+        gl = ng.nodes.new("CompositorNodeGlare")
+        gl.name = "GlowGlare"
+        go = ng.nodes.new("NodeGroupOutput")
+        go.name = "GlowOut"
+        ng.links.new(rl.outputs["Image"], gl.inputs["Image"])
+        ng.links.new(gl.outputs["Image"], go.inputs[0])
+    gl = ng.nodes["GlowGlare"]
+    gl.inputs["Type"].default_value = "Bloom"
+    gl.inputs["Quality"].default_value = "High"
+    gl.inputs["Threshold"].default_value = threshold
+    gl.inputs["Strength"].default_value = strength
+    gl.inputs["Size"].default_value = size
+    if tint is not None:
+        gl.inputs["Tint"].default_value = tint
+    scene.compositing_node_group = ng
+    scene.render.use_compositing = True
+    print("enable_glow: threshold=%.2f strength=%.2f size=%.2f" %
+          (threshold, strength, size))
+    return ng
+
+
+def disable_glow(scene=None):
+    """Detach the glow compositor group (renders return to raw output)."""
+    scene = scene or bpy.context.scene
+    scene.compositing_node_group = None

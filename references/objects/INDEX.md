@@ -16,3 +16,14 @@ One line per object; open the linked file for the detail.
 - [human-face-bust](human-face-bust.md) — human head/face proportions + which primitive constructions read vs fail
 - [knight-armor](knight-armor.md) — full plate armour: keeled cuirass loft, lames, pauldrons, museum stand; anti-nutcracker rules
 - [giraffe](giraffe.md) — giraffe/quadruped: measured canon (withers hump, neck diagonal, Masai coat figure-ground)
+- [destroyer-fletcher](destroyer-fletcher.md) — warship destroyer: measured stations, superstructure density rules, naval-critic triage
+- [c130-hercules](c130-hercules.md) — C-130H: photo-measured stations, high-wing config rules, foreground-underside camera trap
+- [fa50-golden-eagle](fa50-golden-eagle.md) — FA-50/fast-jet: photo-measured stations, store proportions, fighter identity parts
+- [scorpion-cvrt](scorpion-cvrt.md) — FV101 Scorpion / tracked AFV: running-gear identity rules, ribbon-loop tracks, turret footprint
+- [mk44-bushmaster](mk44-bushmaster.md) — Mk44 Bushmaster II / gun props: receiver-proportion rule, ammo-path realism, ported brake, display stand
+- [philippine-tricycle](philippine-tricycle.md) — PH tricycle / bike+sidecar vehicles: cab enclosure rules, fitted roof, tangent fender arcs
+- [andrada-patrol-craft](andrada-patrol-craft.md) — Jose Andrada PC / small patrol craft: measured stations, first FULLY-GATED pipeline run
+- [rx78-gundam](rx78-gundam.md) — RX-78-2 / humanoid mecha: proportion canon, two-agent triage wins, color-block-as-volumes rule
+- [mage-staff-gun](mage-staff-gun.md) — fantasy prop hybrid: SOP-09 first live run, occluded-evidence lesson, magic-float tether pattern
+- [thunder-mace](thunder-mace.md) — flanged mace grammar (Cleveland-measured) + lightning-as-geometry language + hard-key numbers
+- [ijn-carrier-akagi](ijn-carrier-akagi.md) — IJN carrier grammar (vs USN), coplanar z-fight marking bar, dark-albedo lift, apply_transforms trap

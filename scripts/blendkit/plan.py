@@ -142,3 +142,23 @@ def format_gate(report, plan_path=""):
         lines.append("  -> %s" % (plan_path or "the build plan"))
         lines.append("  NO GEOMETRY until the plan is filled (SOP-07).")
     return "\n".join(lines)
+
+
+_SUBBUILD = re.compile(r"^\s*sub-build:\s*(\S+)", re.I | re.M)
+
+
+def declared_subbuilds(plan_path):
+    """Sub-build declarations in the plan (Gate 2.8). Syntax, one per line,
+    anywhere in the plan (conventionally section 6):
+        sub-build: _tmp/<slug>/build_<part>.py
+    Paths are resolved relative to the skill root (two dirs above scripts/)."""
+    if not plan_path or not os.path.exists(plan_path):
+        return []
+    with open(plan_path, "r", encoding="utf-8", errors="replace") as f:
+        txt = f.read()
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    out = []
+    for m in _SUBBUILD.finditer(txt):
+        sp = m.group(1)
+        out.append(sp if os.path.isabs(sp) else os.path.join(root, sp))
+    return out

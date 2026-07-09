@@ -48,3 +48,13 @@ keep project-specific notes in that project's render log. Dedupe by signature.
   using `image.size`. Render all views at one resolution before stitching.
 - **Lengths are meters; `transform` rotation helpers take degrees.** Keep that
   boundary crisp.
+
+## Blender 5.1: compositor is a node group; Composite node is GONE
+`Scene.node_tree` no longer exists and `use_nodes` is deprecated — assign a
+`CompositorNodeTree` node group to `scene.compositing_node_group`. The
+classic `CompositorNodeComposite` output errors ("Node type undefined");
+terminate with `NodeGroupOutput` + `ng.interface.new_socket("Image",
+in_out="OUTPUT", socket_type="NodeSocketColor")`. Glare node parameters
+(Type/Quality/Threshold/Strength/Size/...) are INPUT SOCKETS now, with
+Type a string-enum socket ("Bloom"). Probed 2026-07-06; wrapped in
+`render.enable_glow` — use it, don't hand-build. (2026-07-06)

@@ -19,3 +19,6 @@ One line per failure; open the linked file for the detail.
 - [skipped-design-phase](skipped-design-phase.md) — tempted to jump straight to geometry with only proportions researched ('I know what it looks like') -> broken anime head; research the HOW + failure modes and fill the BUILD PLAN first — design_gate/preflight now block
 - [feature-parts-as-afterthought-blobs](feature-parts-as-afterthought-blobs.md) — the body/hull eats the design budget while the identity parts (island, aircraft, turret) ship as scattered single-primitive blobs; design feature parts FIRST (plan §5) + place them by a stated rule (check_placement/check_clearance)
 - [gap-fixed-by-stretching-connector](gap-fixed-by-stretching-connector.md) — closing a vertical gap by stretching the connecting part = giraffe neck / stilt read
+- [dark-foreground-undersides-port-view](dark-foreground-undersides-port-view.md) — huge pure-black shapes in close-up renders = foreground undersides of an overhead surface; diagnose with object-ID emissive pass
+- [colocation-collision](colocation-collision.md) — feature invisible: built INSIDE another part at the same stations (worse than camera occlusion)
+- [overexposed-renders](overexposed-renders.md) — exposure now GATED: clip-fraction metric (mean-lum can't catch it; Filmic ceiling defeats naive cuts)
